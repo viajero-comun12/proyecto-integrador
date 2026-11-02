@@ -1,0 +1,75 @@
+import api from './api';
+
+export const centroService = {
+  getAll: async () => {
+    const res = await api.get('/centros');
+    return res.data;
+  },
+  create: async (data) => {
+    return await api.post('/centros', data);
+  },
+  update: async (id, data) => {
+    return await api.put(`/centros/${id}`, data);
+  },
+  delete: async (id) => {
+    return await api.delete(`/centros/${id}`);
+  }
+};
+
+export const inventarioService = {
+  getAll: async () => {
+    const res = await api.get('/inventario');
+    return res.data;
+  },
+  create: async (data) => {
+    return await api.post('/inventario', data);
+  },
+  delete: async (id) => {
+    return await api.delete(`/inventario/${id}`);
+  },
+  getAlertas: async () => {
+    const res = await api.get('/inventario/alertas');
+    return res.data;
+  },
+  createAlerta: async (data) => {
+    return await api.post('/inventario/alertas', data);
+  },
+  toggleAlerta: async (id) => {
+    return await api.put(`/inventario/alertas/${id}/toggle`);
+  },
+  getIndicadores: async () => {
+    const res = await api.get('/inventario/indicadores');
+    return res.data;
+  },
+  createIndicador: async (data) => {
+    return await api.post('/inventario/indicadores', data);
+  }
+};
+
+export const redService = {
+  getEscenarios: async () => {
+    const res = await api.get('/red/escenarios');
+    return res.data;
+  },
+  getNodos: async () => {
+    const res = await api.get('/red/nodos');
+    return res.data;
+  },
+  createEscenario: async (data) => {
+    return await api.post('/red/escenarios', data);
+  },
+  addArista: async (data) => {
+    return await api.post('/red/aristas', data);
+  },
+  simularFlujo: async (idEscenario) => {
+    return await api.post(`/red/simular/${idEscenario}`);
+  }
+};
+
+export const auditoriaService = {
+  getAll: async (params = {}) => {
+    const res = await api.get('/auditoria', params);
+    return res.data;
+  }
+};
+

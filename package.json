@@ -1,0 +1,23 @@
+{
+  "name": "ecoraee-cloud",
+  "version": "1.0.0",
+  "description": "EcoRAEE Cloud - Plataforma de Trazabilidad y Gestión de Residuos de Aparatos Eléctricos y Electrónicos",
+  "scripts": {
+    "start:backend": "node backend/server.js",
+    "start:frontend": "cd frontend && npm run dev",
+    "build:frontend": "cd frontend && npm run build",
+    "test:integration": "node test-integration.js"
+  },
+  "keywords": [
+    "raee",
+    "ecoraee",
+    "traceability",
+    "circular-economy",
+    "express",
+    "react",
+    "sqlite"
+  ],
+  "author": "Equipo EcoRAEE",
+  "license": "ISC"
+}
+
