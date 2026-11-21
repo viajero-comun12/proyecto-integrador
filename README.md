@@ -1,15 +1,15 @@
 # EcoRAEE Cloud — Plataforma de Trazabilidad y Gestión de RAEE
-## Proyecto Integrador: Desarrollo Local (Parte II)
+## Proyecto Integrador: Desarrollo Local (Parte II) — Backend Python & FastAPI
 
-Bienvenido a la implementación local de **EcoRAEE Cloud**, una solución integral diseñada para la gestión, custodia y trazabilidad de Residuos de Aparatos Eléctricos y Electrónicos (RAEE) conforme a la economía circular y la normativa ambiental vigente.
+Bienvenido a la implementación de **EcoRAEE Cloud**, una solución integral diseñada para la gestión, custodia y trazabilidad de Residuos de Aparatos Eléctricos y Electrónicos (RAEE) conforme a la economía circular y la normativa ambiental vigente.
 
 ---
 
 ## 🎯 Objetivo de la Parte II
-Construir una **primera versión funcional e integrada** de EcoRAEE Cloud ejecutándose **exclusivamente de manera local**, compuesta por:
+Construir una **versión funcional e integrada** de EcoRAEE Cloud ejecutándose **exclusivamente de manera local**, compuesta por:
 1. **Frontend**: Desarrollado en **React** bajo la metodología de **Diseño Atómico** (`atomos`, `moleculas`, `organismos`, `plantillas`), `pages` y `services`.
-2. **Backend**: API REST desarrollada en **Node.js y Express**, con validaciones, manejo de relaciones relacionales, transacciones y control de auditoría.
-3. **Base de Datos Local**: Motor relacional **SQLite** (vía motor nativo `node:sqlite`), implementando las **29 tablas y relaciones** del modelo EER aprobado, claves primarias, claves foráneas, restricciones de unicidad e integridad referencial, y datos de prueba (*seeds*).
+2. **Backend**: API REST desarrollada en **Python y FastAPI** con Pydantic, validaciones estrictas de tipos, manejo de relaciones relacionales, transacciones y control de auditoría.
+3. **Base de Datos Local**: Motor relacional **SQLite** (vía módulo nativo `sqlite3` de Python), implementando las **29 tablas y relaciones** del modelo EER aprobado, claves primarias, claves foráneas (`PRAGMA foreign_keys = ON;`), restricciones de unicidad e integridad referencial, y datos de prueba (*seeds*).
 
 ---
 
@@ -19,10 +19,10 @@ Construir una **primera versión funcional e integrada** de EcoRAEE Cloud ejecut
 ┌────────────────────────────────────────────────────────┐
 │                   EcoRAEE Cloud                        │
 ├────────────────────────────┬───────────────────────────┤
-│ Frontend (React + Vite)    │ Backend (Express API)     │
+│ Frontend (React + Vite)    │ Backend (Python + FastAPI)│
 │ • Puerto: 5173             │ • Puerto: 5000            │
-│ • Tailwind CSS & Lucide    │ • Node.js + Express       │
-│ • Atomic Design System     │ • PRAGMA foreign_keys=ON  │
+│ • Tailwind CSS & Lucide    │ • FastAPI + Uvicorn       │
+│ • Atomic Design System     │ • Documentación Swagger UI│
 └─────────────┬──────────────┴─────────────┬─────────────┘
               │ HTTP REST / JSON           │
               ▼                            ▼
@@ -74,52 +74,29 @@ El sistema implementa con absoluta fidelidad las 29 entidades identificadas en e
 
 ---
 
-## ⚛️ Estructura Atómica del Frontend (`frontend/src/`)
-
-Siguiendo estrictamente las especificaciones del proyecto:
+## 🐍 Estructura del Backend FastAPI (`backend/`)
 
 ```
-frontend/src/
-├── components/
-│   ├── atomos/             # Elementos indivisibles de la interfaz
-│   │   ├── Button.jsx      # Botón con variantes semánticas y estados de carga
-│   │   ├── Input.jsx       # Campo de texto/número con etiquetas y errores
-│   │   ├── Select.jsx      # Selector desplegable con validación
-│   │   ├── Badge.jsx       # Etiquetas visuales de estado y alertas
-│   │   ├── Card.jsx        # Contenedor modular con header y acciones
-│   │   └── Alert.jsx       # Banners de notificación y Spinner de carga
-│   ├── moleculas/          # Combinación funcional de átomos
-│   │   ├── StatCard.jsx    # Tarjeta de KPI con icono, métrica y tendencia
-│   │   ├── SearchBar.jsx   # Barra de búsqueda con botón de limpieza
-│   │   ├── StatusBadge.jsx # Badge inteligente según estado de trazabilidad
-│   │   ├── Modal.jsx       # Ventana modal accesible con backdrop y teclado
-│   │   └── ConfirmDialog.jsx # Cuadro de confirmación para borrado seguro
-│   ├── organismos/         # Bloques complejos autónomos
-│   │   ├── Navbar.jsx      # Barra superior con estado local y perfil
-│   │   ├── Sidebar.jsx     # Menú lateral con iconos y contador de alertas
-│   │   ├── DataTable.jsx   # Tabla de datos genérica con columnas dinámicas
-│   │   ├── DeviceFormModal.jsx    # Formulario validado de alta/edición de RAEE
-│   │   ├── DeviceDetailDrawer.jsx # Vista de trazabilidad histórica (Timeline)
-│   │   ├── SolicitudFormModal.jsx # Formulario de recolección logística
-│   │   └── EvaluacionFormModal.jsx# Diagnóstico técnico y evidencias S3
-│   └── plantillas/         # Esquemas de disposición estructural
-│       └── MainLayout.jsx  # Layout principal con navegación responsiva
-├── pages/                  # Vistas completas de la aplicación
-│   ├── DashboardPage.jsx   # Métricas globales, KPIs y distribución gráfica
-│   ├── DispositivosPage.jsx# Catálogo RAEE con filtros y CRUD integral
-│   ├── SolicitudesPage.jsx # Gestión de retiro, transporte y recepción
-│   ├── EvaluacionesPage.jsx# Diagnósticos técnicos y actas de evidencia S3
-│   ├── CentrosPage.jsx     # Centros de acopio, capacidad y destinos finales
-│   ├── InventarioPage.jsx  # Posición física en estantería, alertas e indicadores
-│   ├── RedFlujoPage.jsx    # Simulación de Flujo Máximo y Costo Mínimo
-│   └── AuditoriaPage.jsx   # Registro inmutable de operaciones del sistema
-└── services/               # Conexión entre Frontend y Backend REST
-    ├── api.js              # Cliente HTTP unificado con manejo de errores
-    ├── dispositivoService.js # Endpoints CRUD de dispositivos y trazabilidad
-    ├── solicitudService.js   # Endpoints de solicitudes y movimientos
-    ├── evaluacionService.js  # Endpoints de evaluaciones y evidencias
-    ├── centroService.js      # Endpoints de centros, inventario y alertas
-    └── catalogoService.js    # Carga consolidada de catálogos y KPIs
+backend/
+├── main.py               # Aplicación FastAPI, CORS, health check y ciclo de vida
+├── run.py                # Lanzador del servidor Uvicorn en puerto 5000
+├── requirements.txt      # Dependencias (fastapi, uvicorn, pydantic, httpx)
+├── ecoraee.db            # Base de datos SQLite persistente local
+├── db/
+│   ├── database.py       # Conexión SQLite nativa, init_db, helpers y auditoría
+│   ├── schema.sql        # 29 tablas del modelo EER con restricciones y FKs
+│   └── seeds.sql         # Datos iniciales realistas para pruebas
+└── routers/
+    ├── catalogos.py      # /api/catalogos (carga consolidada e individual)
+    ├── dashboard.py      # /api/dashboard/stats (KPIs y distribuciones gráficas)
+    ├── dispositivos.py   # /api/dispositivos (CRUD completo y línea de tiempo)
+    ├── solicitudes.py    # /api/solicitudes (peticiones y recolección)
+    ├── movimientos.py    # /api/movimientos (recolección y recepción en planta)
+    ├── evaluaciones.py   # /api/evaluaciones (diagnósticos técnicos y evidencias S3)
+    ├── centros.py        # /api/centros (centros de acopio y capacidades)
+    ├── inventario.py     # /api/inventario (estantes, alertas e indicadores)
+    ├── red_flujo.py      # /api/red (simulación de flujo máximo y costo mínimo)
+    └── auditoria.py      # /api/auditoria (registro inmutable de transacciones)
 ```
 
 ---
@@ -127,35 +104,36 @@ frontend/src/
 ## 🚀 Puesta en Marcha en Entorno Local
 
 ### Requisitos Previos
-- **Node.js** v18+ (recomendado v20 o v24).
-- **npm** v9+.
+- **Python** 3.10+ (instalado: Python 3.13).
+- **Node.js** v18+ y **npm** (para el frontend).
 
 ### Método 1: Un Solo Clic (Recomendado en Windows)
 Haga doble clic sobre el archivo:
-```bash
+```cmd
 start.bat
 ```
-El script iniciará el backend en el puerto `5000`, el frontend en el puerto `5173` y abrirá automáticamente el navegador en `http://localhost:5173`.
+El script iniciará el backend FastAPI en el puerto `5000`, el frontend en el puerto `5173`, y abrirá el navegador en `http://localhost:5173`.
+Además, la documentación interactiva Swagger UI estará disponible en:
+👉 `http://localhost:5000/docs`
 
 ---
 
-### Método 2: Ejecución Manual en Terminales Separadas
+### Método 2: Ejecución Manual en Dos Terminales
 
-**Terminal 1 — Backend:**
+**Terminal 1 — Backend FastAPI:**
 ```bash
-cd backend
-npm run start
-# O directamente: node server.js
+python backend/run.py
 ```
 El backend confirmará:
 ```
-📦 Inicializando esquema de base de datos EcoRAEE Cloud...
-✅ Esquema creado con éxito (29 tablas).
-🌱 Cargando datos de prueba (seeds)...
-🚀 Servidor EcoRAEE Cloud activo en: http://localhost:5000
+=======================================================
+🚀 Servidor EcoRAEE Cloud FastAPI activo en: http://localhost:5000
+📡 API Endpoints listos en http://localhost:5000/api/
+📖 Documentación Swagger UI en http://localhost:5000/docs
+=======================================================
 ```
 
-**Terminal 2 — Frontend:**
+**Terminal 2 — Frontend React:**
 ```bash
 cd frontend
 npm run dev
@@ -165,23 +143,8 @@ Abra en su navegador: `http://localhost:5173`
 ---
 
 ## 🧪 Verificación Automatizada de Integración
-Para comprobar la persistencia y la integridad de las 29 tablas sin abrir el navegador, ejecute:
+Para comprobar la persistencia, la conectividad y todos los endpoints de FastAPI:
 ```bash
-npm run test:integration
+python test_fastapi.py
 ```
-El script ejecutará automáticamente pruebas de creación, trazabilidad histórica, diagnóstico técnico, inventariado, auditoría y limpieza en la base de datos local SQLite.
-
----
-
-## 🎥 Guion para la Grabación del Video (Máximo 5 Minutos)
-
-El video de evaluación debe demostrar la funcionalidad y contar con la participación de todos los integrantes. A continuación se propone la estructura recomendada:
-
-| Minuto | Integrante / Rol | Contenido a Demostrar en Pantalla |
-|---|---|---|
-| **0:00 - 0:45** | **Integrante 1 (Arquitectura & Backend)** | • Presentación del equipo y objetivo de la Parte II.<br>• Mostrar el backend ejecutándose en Node.js/Express (puerto 5000).<br>• Demostrar la persistencia relacional en SQLite con las 29 tablas del modelo EER.<br>• Explicar brevemente la API REST y manejo de transacciones. |
-| **0:45 - 2:00** | **Integrante 2 (Frontend & Dispositivos RAEE)** | • Presentar el frontend en React con **Diseño Atómico**.<br>• Mostrar el **Dashboard General** con KPIs y distribuciones.<br>• Ir a **Dispositivos RAEE**, registrar un nuevo equipo con formulario validado.<br>• Abrir la **Trazabilidad** y mostrar cómo el nuevo dispositivo refleja su historial de estados (`Estado`). |
-| **2:00 - 3:15** | **Integrante 3 (Logística & Evaluaciones Técnicas)** | • Ir a **Solicitudes y Logística**: crear una solicitud de recolección con transportista y confirmar la recepción.<br>• Ir a **Evaluaciones Técnicas**: registrar un dictamen técnico con costo estimado y referenciar evidencias S3.<br>• Demostrar cómo se conectan las tablas `Solicitud`, `Movimiento`, `Recoleccion`, `EvaluacionTecnica` y `Evidencia`. |
-| **3:15 - 4:15** | **Integrante 4 (Centros, Inventario & Red de Flujo)** | • Mostrar **Centros de Acopio** y su capacidad de almacenamiento.<br>• Ir a **Inventario & Alertas**: resolver una alerta de material peligroso y mostrar los indicadores de economía circular.<br>• Ir a **Red y Simulación de Flujo**: ejecutar el algoritmo de simulación y mostrar el cálculo de Flujo Máximo y Costo Mínimo Total. |
-| **4:15 - 5:00** | **Conclusión Conjunta** | • Mostrar la pestaña de **Auditoría**: evidenciar cómo todas las acciones realizadas durante la demo quedaron registradas en la tabla `Auditoria`.<br>• Resaltar que el sistema funciona **100% de manera local** y que está listo para la migración a AWS en la Parte III. |
-
+*(Verifica 18/18 operaciones de integración de extremo a extremo con código 0).*

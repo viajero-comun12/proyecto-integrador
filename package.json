@@ -1,23 +1,23 @@
 {
   "name": "ecoraee-cloud",
   "version": "1.0.0",
-  "description": "EcoRAEE Cloud - Plataforma de Trazabilidad y Gestión de Residuos de Aparatos Eléctricos y Electrónicos",
+  "description": "EcoRAEE Cloud - Plataforma de Trazabilidad y Gestión de Residuos de Aparatos Eléctricos y Electrónicos con FastAPI y React",
   "scripts": {
-    "start:backend": "node backend/server.js",
+    "start:backend": "python backend/run.py",
     "start:frontend": "cd frontend && npm run dev",
     "build:frontend": "cd frontend && npm run build",
-    "test:integration": "node test-integration.js"
+    "test:integration": "python test_fastapi.py"
   },
   "keywords": [
     "raee",
     "ecoraee",
     "traceability",
     "circular-economy",
-    "express",
+    "fastapi",
+    "python",
     "react",
     "sqlite"
   ],
   "author": "Equipo EcoRAEE",
   "license": "ISC"
 }
-
