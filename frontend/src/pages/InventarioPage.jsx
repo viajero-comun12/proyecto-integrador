@@ -138,7 +138,7 @@ export function InventarioPage() {
       {/* Indicadores de Economía Circular */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         {indicadores.map((ind) => (
-          <Card key={ind.IDIndicador} className="border-emerald-100 bg-gradient-to-br from-white to-emerald-50/40">
+          <Card key={ind.IDIndicador} className="border-slate-200 bg-white shadow-xs">
             <div className="flex items-center justify-between">
               <div>
                 <p className="text-[11px] font-bold uppercase tracking-wider text-emerald-700">{ind.Tipo}</p>

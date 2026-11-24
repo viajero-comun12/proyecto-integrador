@@ -112,6 +112,11 @@ export function DispositivosPage() {
             {val}
           </span>
           <p className="text-[11px] text-slate-400 mt-0.5">{row.Clasificacion}</p>
+          {row.UUID && (
+            <span className="font-mono text-[10px] text-emerald-700/80 font-semibold block mt-0.5" title={`UUID: ${row.UUID}`}>
+              UUID: {row.UUID.substring(0, 8)}...
+            </span>
+          )}
         </div>
       )
     },

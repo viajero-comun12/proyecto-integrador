@@ -1,10 +1,11 @@
-import React, { useState } from 'react';
+import React, { useState, useRef } from 'react';
 import Modal from '../moleculas/Modal';
 import Input from '../atomos/Input';
 import Select from '../atomos/Select';
 import Button from '../atomos/Button';
 import Alert from '../atomos/Alert';
-import { Plus, Trash2, Image, FileText } from 'lucide-react';
+import { Plus, Trash2, Image, FileText, UploadCloud, CheckCircle } from 'lucide-react';
+import evaluacionService from '../../services/evaluacionService';
 
 export function EvaluacionFormModal({
   isOpen,
@@ -13,13 +14,17 @@ export function EvaluacionFormModal({
   dispositivos = [],
   loading = false
 }) {
+  const fileInputRef = useRef(null);
+  const [uploadingFile, setUploadingFile] = useState(false);
+  const [uploadSuccess, setUploadSuccess] = useState(null);
+
   const [formData, setFormData] = useState({
     IDDispositivo: dispositivos[0]?.IDDispositivo || '',
     Diagnostico: '',
     CostoEstimado: '25.00',
     Fecha: new Date().toISOString().split('T')[0],
     Evidencias: [
-      { RutaURL_S3: 's3://ecoraee-evidencias/diagnosticos/evidencia-01.jpg', Tipo: 'Fotografía Técnica' }
+      { RutaURL_S3: 'https://ecoraee-evidencias-bucket.s3.us-east-1.amazonaws.com/evidencias/diagnostico-inicial.jpg', Tipo: 'Fotografía Técnica' }
     ]
   });
 
@@ -31,7 +36,7 @@ export function EvaluacionFormModal({
       ...prev,
       Evidencias: [
         ...prev.Evidencias,
-        { RutaURL_S3: `s3://ecoraee-evidencias/diagnosticos/evidencia-${prev.Evidencias.length + 1}.jpg`, Tipo: 'Fotografía Técnica' }
+        { RutaURL_S3: `https://ecoraee-evidencias-bucket.s3.us-east-1.amazonaws.com/evidencias/evidencia-${prev.Evidencias.length + 1}.jpg`, Tipo: 'Fotografía Técnica' }
       ]
     }));
   };
@@ -49,6 +54,36 @@ export function EvaluacionFormModal({
       updated[index][field] = value;
       return { ...prev, Evidencias: updated };
     });
+  };
+
+  const handleFileUpload = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    try {
+      setUploadingFile(true);
+      setUploadSuccess(null);
+      const isPdf = file.name.toLowerCase().endsWith('.pdf');
+      const tipo = isPdf ? 'Informe PDF de Diagnóstico' : 'Fotografía Técnica';
+
+      const res = await evaluacionService.uploadEvidencia(file, tipo);
+      
+      setFormData(prev => ({
+        ...prev,
+        Evidencias: [
+          ...prev.Evidencias,
+          { RutaURL_S3: res.url, Tipo: tipo }
+        ]
+      }));
+
+      setUploadSuccess(`Archivo subido exitosamente a S3: ${file.name}`);
+      setTimeout(() => setUploadSuccess(null), 4000);
+    } catch (err) {
+      alert(`Error al subir a Amazon S3: ${err.message}`);
+    } finally {
+      setUploadingFile(false);
+      if (fileInputRef.current) fileInputRef.current.value = '';
+    }
   };
 
   const validate = () => {
@@ -74,12 +109,12 @@ export function EvaluacionFormModal({
     <Modal
       isOpen={isOpen}
       onClose={onClose}
-      title="Nueva Evaluación Técnica & Evidencia S3"
-      subtitle="Diagnóstico de viabilidad para revalorización, desensamble o reciclaje"
+      title="Nueva Evaluación Técnica & Evidencias Amazon S3"
+      subtitle="Diagnóstico de viabilidad técnica y subida de archivos al bucket S3 de evidencias"
       maxWidth="max-w-2xl"
       footer={
         <>
-          <Button variant="outline" onClick={onClose} disabled={loading}>
+          <Button variant="outline" onClick={onClose} disabled={loading || uploadingFile}>
             Cancelar
           </Button>
           <Button variant="primary" onClick={handleSubmit} loading={loading}>
@@ -137,25 +172,52 @@ export function EvaluacionFormModal({
 
         {/* Sección Evidencias S3 del EER */}
         <div className="pt-2 border-t border-slate-100">
-          <div className="flex items-center justify-between mb-2">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-2">
             <div>
               <p className="text-xs font-bold text-slate-700 uppercase tracking-wider">
-                Evidencias Técnicas Digitales (Entidad Evidencia / RutaURL_S3)
+                Evidencias Digitales en Amazon S3
               </p>
               <p className="text-[11px] text-slate-500">
-                Referencias a objetos en el bucket S3 de evidencias de la arquitectura Cloud
+                Almacenadas en el bucket S3 de evidencias de la arquitectura AWS
               </p>
             </div>
-            <Button type="button" size="sm" variant="outline" icon={Plus} onClick={addEvidencia}>
-              Agregar Evidencia
-            </Button>
+            
+            <div className="flex items-center gap-2">
+              <input
+                type="file"
+                ref={fileInputRef}
+                onChange={handleFileUpload}
+                accept="image/*,application/pdf"
+                className="hidden"
+              />
+              <Button
+                type="button"
+                size="sm"
+                variant="primary"
+                icon={UploadCloud}
+                loading={uploadingFile}
+                onClick={() => fileInputRef.current?.click()}
+              >
+                Subir Archivo a S3
+              </Button>
+              <Button type="button" size="sm" variant="outline" icon={Plus} onClick={addEvidencia}>
+                Manual
+              </Button>
+            </div>
           </div>
+
+          {uploadSuccess && (
+            <div className="p-2.5 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs flex items-center gap-2 mb-2">
+              <CheckCircle className="w-4 h-4 text-emerald-600 shrink-0" />
+              <span>{uploadSuccess}</span>
+            </div>
+          )}
 
           <div className="space-y-2">
             {formData.Evidencias.map((ev, idx) => (
               <div key={idx} className="flex items-center gap-2 bg-slate-50 p-2.5 rounded-lg border border-slate-200">
                 <Input
-                  placeholder="URL S3: s3://ecoraee-evidencias/..."
+                  placeholder="URL S3: https://<bucket>.s3.amazonaws.com/..."
                   value={ev.RutaURL_S3}
                   onChange={(e) => updateEvidencia(idx, 'RutaURL_S3', e.target.value)}
                   className="text-xs font-mono"
@@ -163,7 +225,7 @@ export function EvaluacionFormModal({
                 <select
                   value={ev.Tipo}
                   onChange={(e) => updateEvidencia(idx, 'Tipo', e.target.value)}
-                  className="rounded-lg border border-slate-300 bg-white px-2 py-2 text-xs text-slate-700"
+                  className="rounded-lg border border-slate-300 bg-white px-2 py-2 text-xs text-slate-700 shrink-0"
                 >
                   <option value="Fotografía Técnica">Fotografía</option>
                   <option value="Informe PDF de Diagnóstico">Informe PDF</option>
@@ -172,7 +234,7 @@ export function EvaluacionFormModal({
                 <button
                   type="button"
                   onClick={() => removeEvidencia(idx)}
-                  className="p-1.5 text-slate-400 hover:text-rose-600 rounded-lg transition-colors"
+                  className="p-1.5 text-slate-400 hover:text-rose-600 rounded-lg transition-colors cursor-pointer"
                 >
                   <Trash2 className="w-4 h-4" />
                 </button>
@@ -186,4 +248,3 @@ export function EvaluacionFormModal({
 }
 
 export default EvaluacionFormModal;
-

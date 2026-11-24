@@ -43,6 +43,17 @@ export function DeviceDetailDrawer({
       }
     >
       <div className="space-y-6">
+        {/* Identificador Único Universal (UUID) */}
+        {device.UUID && (
+          <div className="p-3 rounded-xl bg-slate-900 text-white flex items-center justify-between text-xs">
+            <div className="flex items-center gap-2">
+              <span className="px-2 py-0.5 rounded bg-emerald-400 text-slate-950 font-extrabold text-[10px]">UUID v4</span>
+              <span className="font-mono text-emerald-300 font-bold select-all">{device.UUID}</span>
+            </div>
+            <span className="text-[10px] text-slate-400 hidden sm:inline">Identificador Criptográfico de Trazabilidad</span>
+          </div>
+        )}
+
         {/* Resumen de Atributos del EER */}
         <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 p-4 rounded-xl bg-slate-50 border border-slate-200 text-xs">
           <div>

@@ -45,26 +45,28 @@ export function DashboardPage({ onNavigate }) {
 
   return (
     <div className="space-y-6">
-      {/* Header Banner */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-gradient-to-r from-emerald-800 to-teal-900 rounded-2xl p-6 text-white shadow-lg shadow-emerald-950/20">
-        <div>
-          <div className="flex items-center gap-2 mb-1">
-            <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-500/30 text-emerald-200 border border-emerald-400/30 uppercase tracking-wider">
-              Plataforma Local Activa
+      {/* Header Banner UIDE & EcoRAEE */}
+      <div className="relative overflow-hidden flex flex-col md:flex-row md:items-center justify-between gap-4 bg-[#910048] rounded-2xl p-6 md:p-8 text-white shadow-md border-b-4 border-[#EAAA00]">
+        <div className="relative z-10">
+          <div className="flex items-center gap-2 mb-2">
+            <span className="px-3 py-1 rounded-full text-[11px] font-black bg-[#EAAA00] text-slate-950 uppercase tracking-wider shadow-xs">
+              UIDE · Powered by ASU®
             </span>
-            <span className="text-emerald-300 text-xs">Versión Integrador Parte II</span>
+            <span className="text-[#EAAA00] font-semibold text-xs">
+              EcoRAEE Cloud v2.0
+            </span>
           </div>
-          <h1 className="text-2xl md:text-3xl font-extrabold tracking-tight">
-            Panel de Control EcoRAEE Cloud
+          <h1 className="text-2xl md:text-3xl font-black tracking-tight text-white">
+            Panel de Control y Trazabilidad RAEE
           </h1>
-          <p className="text-sm text-emerald-100/80 mt-1 max-w-2xl">
-            Trazabilidad integral de Residuos de Aparatos Eléctricos y Electrónicos, optimización de logística circular y custodia ambiental.
+          <p className="text-sm text-slate-200 mt-1 max-w-2xl font-normal">
+            Gestión de Residuos de Aparatos Eléctricos y Electrónicos, optimización de red con Dijkstra y custodia ambiental bajo lineamientos institucionales.
           </p>
         </div>
 
-        <div className="flex items-center gap-2.5">
+        <div className="flex items-center gap-2.5 relative z-10">
           <Button
-            variant="success"
+            variant="gold"
             icon={Plus}
             onClick={() => onNavigate('dispositivos')}
           >
@@ -72,7 +74,7 @@ export function DashboardPage({ onNavigate }) {
           </Button>
           <Button
             variant="outline"
-            className="bg-white/10 text-white border-white/20 hover:bg-white/20 hover:text-white"
+            className="bg-white/10 text-white border-white/30 hover:bg-white/20 hover:text-white"
             onClick={() => onNavigate('solicitudes')}
           >
             Nueva Solicitud
@@ -80,28 +82,28 @@ export function DashboardPage({ onNavigate }) {
         </div>
       </div>
 
-      {/* KPI Cards Grid */}
+      {/* KPI Cards Grid con Colores Institucionales UIDE */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-4">
         <StatCard
           title="Dispositivos RAEE"
           value={kpis.totalDispositivos}
           subtext="En inventario trazable"
           icon={Cpu}
-          color="emerald"
+          color="maroon"
         />
         <StatCard
           title="Solicitudes"
           value={kpis.totalSolicitudes}
           subtext="Retiros y recolección"
           icon={Truck}
-          color="blue"
+          color="navy"
         />
         <StatCard
           title="Centros de Acopio"
           value={kpis.totalCentros}
           subtext="Plantas y almacenes"
           icon={Warehouse}
-          color="slate"
+          color="gold"
         />
         <StatCard
           title="Alertas Activas"
@@ -115,14 +117,14 @@ export function DashboardPage({ onNavigate }) {
           value={kpis.totalEvaluaciones}
           subtext="Diagnósticos técnicos"
           icon={ClipboardCheck}
-          color="amber"
+          color="maroon"
         />
         <StatCard
           title="Flujo Máx. Simulado"
           value={`${kpis.flujoMaximoSimulado.toLocaleString()} u`}
           subtext={`Costo: $${kpis.costoMinimoTotal.toLocaleString()}`}
           icon={Network}
-          color="purple"
+          color="navy"
         />
       </div>
 
@@ -150,7 +152,7 @@ export function DashboardPage({ onNavigate }) {
                   </div>
                   <div className="w-full bg-slate-100 rounded-full h-2.5 overflow-hidden">
                     <div 
-                      className="bg-emerald-600 h-2.5 rounded-full transition-all duration-500"
+                      className="bg-[#910048] h-2.5 rounded-full transition-all duration-500"
                       style={{ width: `${(cat.value / maxVal) * 100}%` }}
                     />
                   </div>

@@ -24,10 +24,11 @@ export function Sidebar({ currentTab, onSelectTab, alertsCount = 0 }) {
   ];
 
   return (
-    <aside className="w-64 bg-slate-900 text-slate-300 min-h-[calc(100vh-4rem)] flex flex-col justify-between p-4 shrink-0">
+    <aside className="w-64 bg-[#001d4a] text-slate-200 min-h-[calc(100vh-4.25rem)] flex flex-col justify-between p-4 shrink-0 border-r border-[#002d72]/60 shadow-lg">
       <div className="space-y-1">
-        <p className="px-3 text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-2">
-          Módulos del Sistema
+        <p className="px-3 text-[10px] font-extrabold uppercase tracking-wider text-[#EAAA00] mb-2 flex items-center gap-1.5">
+          <span className="w-1.5 h-1.5 rounded-full bg-[#EAAA00]" />
+          Módulos EcoRAEE Cloud
         </p>
 
         {menuItems.map((item) => {
@@ -40,32 +41,46 @@ export function Sidebar({ currentTab, onSelectTab, alertsCount = 0 }) {
               onClick={() => onSelectTab(item.id)}
               className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-sm font-medium transition-all group cursor-pointer
                 ${isActive 
-                  ? 'bg-emerald-600 text-white shadow-lg shadow-emerald-900/40' 
-                  : 'hover:bg-slate-800 text-slate-400 hover:text-slate-100'}`}
+                  ? 'bg-[#910048] text-white shadow-md shadow-[#910048]/40 border-l-4 border-[#EAAA00]' 
+                  : 'hover:bg-[#002d72] text-slate-300 hover:text-white'}`}
             >
               <div className="flex items-center gap-3">
-                <Icon className={`w-5 h-5 shrink-0 ${isActive ? 'text-white' : 'text-slate-400 group-hover:text-emerald-400 transition-colors'}`} />
-                <span>{item.label}</span>
+                <Icon className={`w-5 h-5 shrink-0 ${isActive ? 'text-[#EAAA00]' : 'text-slate-400 group-hover:text-[#EAAA00] transition-colors'}`} />
+                <span className="font-semibold">{item.label}</span>
               </div>
               
               {item.badge ? (
-                <span className="px-2 py-0.5 text-xs font-bold rounded-full bg-rose-500 text-white animate-pulse">
+                <span className="px-2 py-0.5 text-xs font-black rounded-full bg-[#EAAA00] text-slate-950 animate-pulse">
                   {item.badge}
                 </span>
               ) : (
-                <ChevronRight className={`w-4 h-4 opacity-0 group-hover:opacity-100 transition-opacity ${isActive ? 'opacity-100' : ''}`} />
+                <ChevronRight className={`w-4 h-4 opacity-0 group-hover:opacity-100 transition-opacity ${isActive ? 'opacity-100 text-[#EAAA00]' : ''}`} />
               )}
             </button>
           );
         })}
       </div>
 
-      {/* Info card footer */}
-      <div className="p-3.5 rounded-xl bg-slate-800/70 border border-slate-700/50 text-xs">
-        <p className="font-semibold text-slate-200">EcoRAEE Cloud v1.0</p>
-        <p className="text-[11px] text-slate-400 mt-0.5">Integrador Parte II: Desarrollo Local</p>
-        <div className="mt-2.5 pt-2 border-t border-slate-700 flex items-center justify-between text-[11px] text-emerald-400 font-medium">
-          <span>Servidor Activo</span>
+      {/* Info card footer con Isotipo UIDE */}
+      <div className="p-3.5 rounded-xl bg-[#002d72]/70 border border-[#002d72] text-xs">
+        <div className="flex items-center gap-2.5 mb-2">
+          <img 
+            src="/isotipo-uide.png" 
+            alt="UIDE" 
+            className="w-5 h-5 object-contain"
+            onError={(e) => { e.currentTarget.style.display = 'none'; }}
+          />
+          <div>
+            <p className="font-extrabold text-white text-xs leading-none">EcoRAEE Cloud</p>
+            <p className="text-[10px] text-[#EAAA00] font-bold mt-0.5">UIDE · Powered by ASU®</p>
+          </div>
+        </div>
+        <p className="text-[11px] text-slate-300">Arquitectura Cloud en AWS</p>
+        <div className="mt-2.5 pt-2 border-t border-[#002d72] flex items-center justify-between text-[11px] text-[#EAAA00] font-bold">
+          <span className="flex items-center gap-1">
+            <span className="w-2 h-2 rounded-full bg-[#EAAA00] animate-pulse" />
+            Servidor Activo
+          </span>
           <span>Puerto 5000</span>
         </div>
       </div>

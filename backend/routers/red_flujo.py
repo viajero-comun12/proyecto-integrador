@@ -1,9 +1,21 @@
-from fastapi import APIRouter, HTTPException, status
+from fastapi import APIRouter, HTTPException, Query, status
 from pydantic import BaseModel
 from typing import Optional
-from db import database as db
+try:
+    from db import database as db
+    from services.dijkstra_service import DijkstraRouteOptimizer
+except ImportError:
+    from backend.db import database as db
+    from backend.services.dijkstra_service import DijkstraRouteOptimizer
 
 router = APIRouter(prefix="/red", tags=["Red y Flujo"])
+
+class DijkstraRequest(BaseModel):
+    origen_id: int
+    destino_id: int
+    escenario_id: Optional[int] = None
+    criterio: Optional[str] = "distancia"
+    modo_seguridad: Optional[bool] = True
 
 class EscenarioCreate(BaseModel):
     NombreEscenario: str
@@ -156,4 +168,44 @@ def simular_flujo(id: int):
         raise
     except Exception as e:
         raise HTTPException(status_code=500, detail={"success": False, "message": str(e)})
+
+@router.get("/dijkstra")
+def get_dijkstra_ruta(
+    origen: int = Query(..., description="ID del nodo origen"),
+    destino: int = Query(..., description="ID del nodo destino"),
+    escenario: Optional[int] = Query(None, description="ID del escenario de red (opcional)"),
+    criterio: Optional[str] = Query("distancia", description="Criterio de optimización: distancia o costo"),
+    modo_seguridad: Optional[bool] = Query(True, description="Oculta paradas intermedias por privacidad y seguridad")
+):
+    """
+    Calcula el camino óptimo entre dos nodos logísticos utilizando el algoritmo de Dijkstra.
+    Por defecto activa el filtro de privacidad, exponiendo exclusivamente el Origen y Destino.
+    """
+    res = DijkstraRouteOptimizer.calcular_ruta_optima(
+        origen_id=origen,
+        destino_id=destino,
+        escenario_id=escenario,
+        criterio=criterio,
+        modo_seguridad=modo_seguridad
+    )
+    if not res.get("success"):
+        raise HTTPException(status_code=400, detail=res)
+    return res
+
+@router.post("/dijkstra/calcular")
+def post_dijkstra_ruta(req: DijkstraRequest):
+    """
+    Calcula y optimiza la ruta de transporte RAEE mediante el algoritmo de Dijkstra.
+    """
+    res = DijkstraRouteOptimizer.calcular_ruta_optima(
+        origen_id=req.origen_id,
+        destino_id=req.destino_id,
+        escenario_id=req.escenario_id,
+        criterio=req.criterio or "distancia",
+        modo_seguridad=req.modo_seguridad if req.modo_seguridad is not None else True
+    )
+    if not res.get("success"):
+        raise HTTPException(status_code=400, detail=res)
+    return res
+
 

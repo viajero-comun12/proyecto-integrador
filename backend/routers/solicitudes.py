@@ -2,6 +2,7 @@ from fastapi import APIRouter, HTTPException, Query, status
 from pydantic import BaseModel
 from typing import Optional
 from datetime import date
+import uuid
 from db import database as db
 
 router = APIRouter(prefix="/solicitudes", tags=["Solicitudes"])
@@ -27,6 +28,7 @@ def get_solicitudes(estado: Optional[str] = None):
         sql = """
             SELECT 
                 s.IDSolicitud,
+                s.UUID,
                 s.FechaCreacion,
                 s.Estado,
                 s.IDUsuario,
@@ -53,7 +55,7 @@ def get_solicitudes(estado: Optional[str] = None):
         raise HTTPException(status_code=500, detail={"success": False, "message": str(e)})
 
 @router.get("/{id}")
-def get_solicitud_by_id(id: int):
+def get_solicitud_by_id(id: str):
     try:
         solicitud = db.query_one("""
             SELECT 
@@ -65,15 +67,17 @@ def get_solicitud_by_id(id: int):
             FROM Solicitud s
             JOIN Usuario u ON s.IDUsuario = u.IDUsuario
             JOIN Centro c ON s.IDCentro = c.IDCentro
-            WHERE s.IDSolicitud = ?
-        """, (id,))
+            WHERE s.IDSolicitud = ? OR s.UUID = ?
+        """, (int(id) if id.isdigit() else -1, id))
 
         if not solicitud:
             raise HTTPException(status_code=404, detail={"success": False, "message": "Solicitud no encontrada"})
 
+        real_id = solicitud["IDSolicitud"]
         movimientos = db.query_all("""
             SELECT 
                 m.IDMovimiento,
+                m.UUID,
                 m.Fecha,
                 m.Tipo,
                 r.IDRecoleccion,
@@ -89,7 +93,7 @@ def get_solicitud_by_id(id: int):
             LEFT JOIN Recepcion rc ON m.IDMovimiento = rc.IDMovimiento
             WHERE m.IDSolicitud = ?
             ORDER BY m.IDMovimiento ASC
-        """, (id,))
+        """, (real_id,))
 
         solicitud["movimientos"] = movimientos
         return {"success": True, "data": solicitud}
@@ -105,18 +109,20 @@ def create_solicitud(item: SolicitudCreate):
         if not item.IDCentro:
             raise HTTPException(status_code=400, detail={"success": False, "message": "Debe especificar el Centro que atenderá la solicitud"})
 
+        sol_uuid = str(uuid.uuid4())
         new_solicitud_id = db.execute(
             """
-            INSERT INTO Solicitud (IDUsuario, IDCentro, Estado)
-            VALUES (?, ?, ?)
+            INSERT INTO Solicitud (UUID, IDUsuario, IDCentro, Estado)
+            VALUES (?, ?, ?, ?)
             """,
-            (item.IDUsuario or 1, item.IDCentro, item.Estado or "Pendiente")
+            (sol_uuid, item.IDUsuario or 1, item.IDCentro, item.Estado or "Pendiente")
         )
 
         if item.CrearRecoleccion and item.DireccionRecoleccion and item.NombreTransportista:
+            mov_uuid = str(uuid.uuid4())
             new_mov_id = db.execute(
-                "INSERT INTO Movimiento (IDSolicitud, Tipo) VALUES (?, 'Recolección')",
-                (new_solicitud_id,)
+                "INSERT INTO Movimiento (UUID, IDSolicitud, Tipo) VALUES (?, ?, 'Recolección')",
+                (mov_uuid, new_solicitud_id)
             )
 
             fecha_prog = item.FechaProgramada or date.today().isoformat()
@@ -130,10 +136,10 @@ def create_solicitud(item: SolicitudCreate):
 
             db.execute("UPDATE Solicitud SET Estado = 'En Recolección' WHERE IDSolicitud = ?", (new_solicitud_id,))
 
-        db.log_audit(item.IDUsuario or 1, "Solicitud", "INSERT", f"Nueva solicitud de recolección #{new_solicitud_id}")
+        db.log_audit(item.IDUsuario or 1, "Solicitud", "INSERT", f"Nueva solicitud de recolección #{new_solicitud_id} (UUID: {sol_uuid})")
 
         created = db.query_one("SELECT * FROM Solicitud WHERE IDSolicitud = ?", (new_solicitud_id,))
-        return {"success": True, "message": "Solicitud creada con éxito", "data": created}
+        return {"success": True, "message": "Solicitud creada con éxito", "UUID": sol_uuid, "data": created}
     except HTTPException:
         raise
     except Exception as e:

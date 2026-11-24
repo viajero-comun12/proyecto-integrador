@@ -2,6 +2,7 @@ from fastapi import APIRouter, HTTPException, status
 from pydantic import BaseModel
 from typing import Optional
 from datetime import date
+import uuid
 from db import database as db
 
 router = APIRouter(prefix="/movimientos", tags=["Movimientos"])
@@ -23,6 +24,7 @@ def get_movimientos():
         movimientos = db.query_all("""
             SELECT 
                 m.IDMovimiento,
+                m.UUID,
                 m.IDSolicitud,
                 m.Fecha,
                 m.Tipo,
@@ -56,9 +58,10 @@ def registrar_recoleccion(item: RecoleccionCreate):
                 detail={"success": False, "message": "IDSolicitud, Dirección de Recolección y Transportista son obligatorios"}
             )
 
+        mov_uuid = str(uuid.uuid4())
         new_mov_id = db.execute(
-            "INSERT INTO Movimiento (IDSolicitud, Tipo) VALUES (?, 'Recolección')",
-            (item.IDSolicitud,)
+            "INSERT INTO Movimiento (UUID, IDSolicitud, Tipo) VALUES (?, ?, 'Recolección')",
+            (mov_uuid, item.IDSolicitud)
         )
 
         fecha_prog = item.FechaProgramada or date.today().isoformat()
@@ -71,9 +74,9 @@ def registrar_recoleccion(item: RecoleccionCreate):
         )
 
         db.execute("UPDATE Solicitud SET Estado = 'En Recolección' WHERE IDSolicitud = ?", (item.IDSolicitud,))
-        db.log_audit(1, "Movimiento", "INSERT", f"Movimiento Recolección registrado para Solicitud #{item.IDSolicitud}")
+        db.log_audit(1, "Movimiento", "INSERT", f"Movimiento Recolección registrado para Solicitud #{item.IDSolicitud} (UUID: {mov_uuid})")
 
-        return {"success": True, "message": "Movimiento de recolección programado", "IDMovimiento": new_mov_id}
+        return {"success": True, "message": "Movimiento de recolección programado", "IDMovimiento": new_mov_id, "UUID": mov_uuid}
     except HTTPException:
         raise
     except Exception as e:
@@ -85,9 +88,10 @@ def registrar_recepcion(item: RecepcionCreate):
         if not item.IDSolicitud:
             raise HTTPException(status_code=400, detail={"success": False, "message": "IDSolicitud es obligatorio"})
 
+        mov_uuid = str(uuid.uuid4())
         new_mov_id = db.execute(
-            "INSERT INTO Movimiento (IDSolicitud, Tipo) VALUES (?, 'Recepción')",
-            (item.IDSolicitud,)
+            "INSERT INTO Movimiento (UUID, IDSolicitud, Tipo) VALUES (?, ?, 'Recepción')",
+            (mov_uuid, item.IDSolicitud)
         )
 
         db.execute(
@@ -99,9 +103,9 @@ def registrar_recepcion(item: RecepcionCreate):
         )
 
         db.execute("UPDATE Solicitud SET Estado = 'Recepcionada' WHERE IDSolicitud = ?", (item.IDSolicitud,))
-        db.log_audit(1, "Movimiento", "INSERT", f"Recepción confirmada en Centro para Solicitud #{item.IDSolicitud}")
+        db.log_audit(1, "Movimiento", "INSERT", f"Recepción confirmada en Centro para Solicitud #{item.IDSolicitud} (UUID: {mov_uuid})")
 
-        return {"success": True, "message": "Recepción registrada en planta", "IDMovimiento": new_mov_id}
+        return {"success": True, "message": "Recepción registrada en planta", "IDMovimiento": new_mov_id, "UUID": mov_uuid}
     except HTTPException:
         raise
     except Exception as e:
