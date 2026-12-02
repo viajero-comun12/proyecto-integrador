@@ -25,7 +25,17 @@ class AristaCreate(BaseModel):
     IDEscenario: int
     IDNodo: int
     IDNodoDestino: int
-    CapacidadFlujo: float
+    CapacidadFlujo: Optional[float] = 1500.0
+    DistanciaKM: Optional[float] = 15.0
+    CostoUnitario: Optional[float] = 2.5
+
+class AristaUpdate(BaseModel):
+    CapacidadFlujo: Optional[float] = None
+    DistanciaKM: Optional[float] = None
+    CostoUnitario: Optional[float] = None
+
+class NodoUpdate(BaseModel):
+    TipoNodo: str
 
 @router.get("/escenarios")
 def get_escenarios():
@@ -53,6 +63,8 @@ def get_escenarios():
                 SELECT 
                     a.IDArista,
                     a.CapacidadFlujo,
+                    COALESCE(a.DistanciaKM, 15.0) as DistanciaKM,
+                    COALESCE(a.CostoUnitario, 2.5) as CostoUnitario,
                     n1.IDNodo as OrigNodoID,
                     n1.TipoNodo as OrigTipo,
                     c1.Nombre as CentroOrigen,
@@ -65,6 +77,7 @@ def get_escenarios():
                 JOIN Nodo n2 ON a.IDNodoDestino = n2.IDNodo
                 JOIN Centro c2 ON n2.IDCentro = c2.IDCentro
                 WHERE a.IDEscenario = ?
+                ORDER BY a.IDArista ASC
             """, (esc["IDEscenario"],))
             esc_copy["aristas"] = aristas
             data.append(esc_copy)
@@ -115,16 +128,72 @@ def create_arista(item: AristaCreate):
 
         new_id = db.execute(
             """
-            INSERT INTO Arista (IDEscenario, IDNodo, IDNodoDestino, CapacidadFlujo)
-            VALUES (?, ?, ?, ?)
+            INSERT INTO Arista (IDEscenario, IDNodo, IDNodoDestino, CapacidadFlujo, DistanciaKM, CostoUnitario)
+            VALUES (?, ?, ?, ?, ?, ?)
             """,
-            (item.IDEscenario, item.IDNodo, item.IDNodoDestino, float(item.CapacidadFlujo))
+            (
+                item.IDEscenario,
+                item.IDNodo,
+                item.IDNodoDestino,
+                float(item.CapacidadFlujo or 1500.0),
+                float(item.DistanciaKM or 15.0),
+                float(item.CostoUnitario or 2.5),
+            )
         )
         return {"success": True, "message": "Ruta agregada al escenario", "IDArista": new_id}
     except HTTPException:
         raise
     except Exception as e:
         raise HTTPException(status_code=500, detail={"success": False, "message": str(e)})
+
+
+@router.put("/aristas/{id}")
+def update_arista(id: int, item: AristaUpdate):
+    current = db.query_one("SELECT * FROM Arista WHERE IDArista = ?", (id,))
+    if not current:
+        raise HTTPException(status_code=404, detail={"success": False, "message": "Arista no encontrada"})
+    db.execute(
+        """
+        UPDATE Arista SET
+            CapacidadFlujo = COALESCE(?, CapacidadFlujo),
+            DistanciaKM = COALESCE(?, DistanciaKM),
+            CostoUnitario = COALESCE(?, CostoUnitario)
+        WHERE IDArista = ?
+        """,
+        (item.CapacidadFlujo, item.DistanciaKM, item.CostoUnitario, id),
+    )
+    db.log_audit(1, "Arista", "UPDATE", f"Arista #{id} actualizada")
+    return {"success": True, "message": "Arista actualizada"}
+
+
+@router.delete("/aristas/{id}")
+def delete_arista(id: int):
+    db.execute("DELETE FROM Arista WHERE IDArista = ?", (id,))
+    db.log_audit(1, "Arista", "DELETE", f"Arista #{id} eliminada")
+    return {"success": True, "message": "Arista eliminada"}
+
+
+@router.put("/nodos/{id}")
+def update_nodo(id: int, item: NodoUpdate):
+    db.execute("UPDATE Nodo SET TipoNodo = ? WHERE IDNodo = ?", (item.TipoNodo.strip(), id))
+    db.log_audit(1, "Nodo", "UPDATE", f"Nodo #{id} actualizado a {item.TipoNodo}")
+    return {"success": True, "message": "Nodo actualizado"}
+
+
+@router.post("/calibrar-pesos")
+def calibrar_pesos():
+    presets = [
+        (1, 12.0, 1.60),
+        (2, 14.0, 1.80),
+        (3, 35.0, 5.50),
+        (4, 18.0, 6.20),
+        (5, 20.0, 5.80),
+        (6, 28.0, 1.90),
+    ]
+    for aid, dist, cost in presets:
+        db.execute("UPDATE Arista SET DistanciaKM = ?, CostoUnitario = ? WHERE IDArista = ?", (dist, cost, aid))
+    db.log_audit(1, "Arista", "UPDATE", "Pesos de red calibrados (Distancia vs Costo)")
+    return {"success": True, "message": "Pesos de red calibrados con tarifas diferenciadas"}
 
 @router.post("/simular/{id}")
 def simular_flujo(id: int):

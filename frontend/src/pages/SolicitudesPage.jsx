@@ -69,10 +69,26 @@ export function SolicitudesPage() {
       setActionLoading(true);
       await movimientoService.confirmarRecepcion({ IDSolicitud: idSolicitud });
       await loadData();
-      if (detailSolicitud) {
+      if (detailSolicitud && detailSolicitud.IDSolicitud === idSolicitud) {
         const full = await solicitudService.getById(idSolicitud);
         setDetailSolicitud(full);
       }
+    } finally {
+      setActionLoading(false);
+    }
+  };
+
+  const handleChangeEstado = async (idSolicitud, nuevoEstado) => {
+    try {
+      setActionLoading(true);
+      await solicitudService.update(idSolicitud, { Estado: nuevoEstado });
+      await loadData();
+      if (detailSolicitud && detailSolicitud.IDSolicitud === idSolicitud) {
+        const full = await solicitudService.getById(idSolicitud);
+        setDetailSolicitud(full);
+      }
+    } catch (err) {
+      alert(err.message || 'Error actualizando el estado de la solicitud');
     } finally {
       setActionLoading(false);
     }
@@ -163,6 +179,17 @@ export function SolicitudesPage() {
               className="text-xs py-1"
             >
               Recepción
+            </Button>
+          )}
+          {row.Estado === 'Recepcionada' && (
+            <Button
+              size="sm"
+              variant="primary"
+              icon={CheckCircle}
+              onClick={() => handleChangeEstado(row.IDSolicitud, 'Completada')}
+              className="text-xs py-1"
+            >
+              Completar
             </Button>
           )}
           <button
@@ -280,7 +307,7 @@ export function SolicitudesPage() {
               </p>
             </div>
 
-            <div className="grid grid-cols-2 gap-3 p-3 rounded-xl bg-slate-50 border border-slate-200">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3 rounded-xl bg-slate-50 border border-slate-200">
               <div>
                 <span className="text-slate-400">Solicitante:</span>
                 <p className="font-bold text-slate-800 text-sm">{detailSolicitud.NombreUsuario}</p>
@@ -290,6 +317,37 @@ export function SolicitudesPage() {
                 <span className="text-slate-400">Centro Asignado:</span>
                 <p className="font-bold text-slate-800 text-sm">{detailSolicitud.NombreCentro}</p>
                 <p className="text-slate-500">{detailSolicitud.DireccionCentro}</p>
+              </div>
+            </div>
+
+            {/* Control manual de avance de estado */}
+            <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200">
+              <p className="text-[11px] font-bold uppercase tracking-wider text-slate-600 mb-2">
+                Avance Manual del Estado de la Solicitud
+              </p>
+              <div className="flex flex-wrap items-center gap-2">
+                {['Pendiente', 'En Recolección', 'Recepcionada', 'Completada'].map((st) => {
+                  const isCurrent = detailSolicitud.Estado === st;
+                  return (
+                    <button
+                      key={st}
+                      type="button"
+                      disabled={actionLoading || isCurrent}
+                      onClick={() =>
+                        st === 'Recepcionada' && detailSolicitud.Estado !== 'Completada'
+                          ? handleConfirmRecepcion(detailSolicitud.IDSolicitud)
+                          : handleChangeEstado(detailSolicitud.IDSolicitud, st)
+                      }
+                      className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
+                        isCurrent
+                          ? 'bg-[#910048] text-white cursor-default'
+                          : 'bg-white border border-slate-300 text-slate-700 hover:bg-[#eff6ff] hover:border-[#002d72]'
+                      }`}
+                    >
+                      {isCurrent ? `✓ ${st}` : st}
+                    </button>
+                  );
+                })}
               </div>
             </div>
 

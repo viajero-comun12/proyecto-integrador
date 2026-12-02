@@ -15,7 +15,6 @@ import (
 	"time"
 
 	_ "github.com/go-sql-driver/mysql"
-	_ "modernc.org/sqlite"
 )
 
 type DBConfig struct {
@@ -37,46 +36,36 @@ func cleanEnv(key, def string) string {
 
 func initDB() error {
 	rawURL := cleanEnv("DATABASE_URL", "")
-	if strings.HasPrefix(rawURL, "mysql://") {
-		u, err := url.Parse(rawURL)
-		if err != nil {
-			return fmt.Errorf("invalid mysql DATABASE_URL: %w", err)
-		}
-		user := u.User.Username()
-		pass, _ := u.User.Password()
-		host := u.Hostname()
-		port := u.Port()
-		if port == "" {
-			port = "3306"
-		}
-		dbName := strings.TrimPrefix(u.Path, "/")
-		dsn := fmt.Sprintf("%s:%s@tcp(%s:%s)/%s?parseTime=false&charset=utf8mb4&timeout=5s", user, pass, host, port, dbName)
-		db, err := sql.Open("mysql", dsn)
-		if err != nil {
-			return err
-		}
-		db.SetMaxOpenConns(10)
-		db.SetMaxIdleConns(5)
-		db.SetConnMaxLifetime(5 * time.Minute)
-		if err := db.Ping(); err != nil {
-			log.Printf("⚠️ MySQL ping inicial falló (se reintentará por petición): %v", err)
-		} else {
-			log.Printf("📡 [ms-dijkstra-go] Conectado a Amazon RDS MySQL (%s:%s/%s)", host, port, dbName)
-		}
-		dbConn = db
-		dbDriver = "mysql"
-		return nil
+	if !strings.HasPrefix(rawURL, "mysql://") {
+		return fmt.Errorf("DATABASE_URL debe iniciar con mysql:// para conectar a Amazon RDS MySQL")
 	}
-
-	sqlitePath := cleanEnv("SQLITE_PATH", "/data/ecoraee.db")
-	db, err := sql.Open("sqlite", sqlitePath)
+	u, err := url.Parse(rawURL)
+	if err != nil {
+		return fmt.Errorf("invalid mysql DATABASE_URL: %w", err)
+	}
+	user := u.User.Username()
+	pass, _ := u.User.Password()
+	host := u.Hostname()
+	port := u.Port()
+	if port == "" {
+		port = "3306"
+	}
+	dbName := strings.TrimPrefix(u.Path, "/")
+	dsn := fmt.Sprintf("%s:%s@tcp(%s:%s)/%s?parseTime=false&charset=utf8mb4&timeout=5s", user, pass, host, port, dbName)
+	db, err := sql.Open("mysql", dsn)
 	if err != nil {
 		return err
 	}
-	db.SetMaxOpenConns(1)
-	log.Printf("📁 [ms-dijkstra-go] Conectado a SQLite compartido (%s)", sqlitePath)
+	db.SetMaxOpenConns(10)
+	db.SetMaxIdleConns(5)
+	db.SetConnMaxLifetime(5 * time.Minute)
+	if err := db.Ping(); err != nil {
+		log.Printf("⚠️ MySQL ping inicial falló (se reintentará por petición): %v", err)
+	} else {
+		log.Printf("📡 [ms-dijkstra-go] Conectado a Amazon RDS MySQL (%s:%s/%s)", host, port, dbName)
+	}
 	dbConn = db
-	dbDriver = "sqlite"
+	dbDriver = "mysql"
 	return nil
 }
 
@@ -295,6 +284,7 @@ func handleEscenarios(w http.ResponseWriter, r *http.Request) {
 		idEsc := esc["IDEscenario"].(int)
 		aRows, err := dbConn.Query(`
 			SELECT a.IDArista, a.CapacidadFlujo,
+			       COALESCE(a.DistanciaKM, 15.0), COALESCE(a.CostoUnitario, 2.5),
 			       n1.IDNodo, n1.TipoNodo, c1.Nombre,
 			       n2.IDNodo, n2.TipoNodo, c2.Nombre
 			FROM Arista a
@@ -303,17 +293,21 @@ func handleEscenarios(w http.ResponseWriter, r *http.Request) {
 			JOIN Nodo n2 ON a.IDNodoDestino = n2.IDNodo
 			JOIN Centro c2 ON n2.IDCentro = c2.IDCentro
 			WHERE a.IDEscenario = ?
+			ORDER BY a.IDArista ASC
 		`, idEsc)
 		aristas := []map[string]interface{}{}
 		if err == nil {
 			for aRows.Next() {
 				var idA, origID, destID int
-				var capF float64
+				var capF, distKM, costoU float64
 				var origTipo, cOrig, destTipo, cDest string
-				if err := aRows.Scan(&idA, &capF, &origID, &origTipo, &cOrig, &destID, &destTipo, &cDest); err == nil {
+				if err := aRows.Scan(&idA, &capF, &distKM, &costoU, &origID, &origTipo, &cOrig, &destID, &destTipo, &cDest); err == nil {
 					aristas = append(aristas, map[string]interface{}{
 						"IDArista":       idA,
 						"CapacidadFlujo": capF,
+						"DistanciaKM":    distKM,
+						"CostoUnitario":  costoU,
+						"CostoTramoUSD":  math.Round(distKM*costoU*100) / 100,
 						"OrigNodoID":     origID,
 						"OrigTipo":       origTipo,
 						"CentroOrigen":   cOrig,
@@ -344,21 +338,165 @@ func handleAristas(w http.ResponseWriter, r *http.Request) {
 		IDNodo         int     `json:"IDNodo"`
 		IDNodoDestino  int     `json:"IDNodoDestino"`
 		CapacidadFlujo float64 `json:"CapacidadFlujo"`
+		DistanciaKM    float64 `json:"DistanciaKM"`
+		CostoUnitario  float64 `json:"CostoUnitario"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.IDEscenario == 0 || body.IDNodo == 0 || body.IDNodoDestino == 0 {
-		writeJSON(w, http.StatusBadRequest, map[string]interface{}{"success": false, "message": "IDEscenario, IDNodo, IDNodoDestino y CapacidadFlujo son requeridos"})
+		writeJSON(w, http.StatusBadRequest, map[string]interface{}{"success": false, "message": "IDEscenario, IDNodo y IDNodoDestino son requeridos"})
 		return
 	}
+	if body.IDNodo == body.IDNodoDestino {
+		writeJSON(w, http.StatusBadRequest, map[string]interface{}{"success": false, "message": "El nodo origen y destino deben ser diferentes"})
+		return
+	}
+	if body.CapacidadFlujo <= 0 {
+		body.CapacidadFlujo = 1500.0
+	}
+	if body.DistanciaKM <= 0 {
+		body.DistanciaKM = 15.0
+	}
+	if body.CostoUnitario <= 0 {
+		body.CostoUnitario = 2.5
+	}
 	res, err := dbConn.Exec(
-		"INSERT INTO Arista (IDEscenario, IDNodo, IDNodoDestino, CapacidadFlujo) VALUES (?, ?, ?, ?)",
-		body.IDEscenario, body.IDNodo, body.IDNodoDestino, body.CapacidadFlujo,
+		"INSERT INTO Arista (IDEscenario, IDNodo, IDNodoDestino, CapacidadFlujo, DistanciaKM, CostoUnitario) VALUES (?, ?, ?, ?, ?, ?)",
+		body.IDEscenario, body.IDNodo, body.IDNodoDestino, body.CapacidadFlujo, body.DistanciaKM, body.CostoUnitario,
 	)
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]interface{}{"success": false, "message": err.Error()})
 		return
 	}
 	newID, _ := res.LastInsertId()
+	logAudit(1, "Arista", "INSERT", fmt.Sprintf("Nueva arista #%d en Escenario #%d: Nodo %d -> Nodo %d (%.1fkm, $%.2f/km)", newID, body.IDEscenario, body.IDNodo, body.IDNodoDestino, body.DistanciaKM, body.CostoUnitario))
 	writeJSON(w, http.StatusCreated, map[string]interface{}{"success": true, "message": "Ruta agregada al escenario", "IDArista": newID})
+}
+
+func handleAristaByID(w http.ResponseWriter, r *http.Request) {
+	parts := strings.Split(strings.Trim(r.URL.Path, "/"), "/")
+	id, err := strconv.Atoi(parts[len(parts)-1])
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]interface{}{"success": false, "message": "ID de arista inválido"})
+		return
+	}
+
+	if r.Method == http.MethodDelete {
+		_, err := dbConn.Exec("DELETE FROM Arista WHERE IDArista = ?", id)
+		if err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]interface{}{"success": false, "message": err.Error()})
+			return
+		}
+		logAudit(1, "Arista", "DELETE", fmt.Sprintf("Eliminación de arista #%d (Go)", id))
+		writeJSON(w, http.StatusOK, map[string]interface{}{"success": true, "message": "Arista eliminada"})
+		return
+	}
+
+	if r.Method == http.MethodPut {
+		var body struct {
+			CapacidadFlujo *float64 `json:"CapacidadFlujo"`
+			DistanciaKM    *float64 `json:"DistanciaKM"`
+			CostoUnitario  *float64 `json:"CostoUnitario"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]interface{}{"success": false, "message": "JSON inválido"})
+			return
+		}
+		var curCap, curDist, curCost float64
+		if err := dbConn.QueryRow("SELECT COALESCE(CapacidadFlujo,2000), COALESCE(DistanciaKM,15), COALESCE(CostoUnitario,2.5) FROM Arista WHERE IDArista = ?", id).Scan(&curCap, &curDist, &curCost); err != nil {
+			writeJSON(w, http.StatusNotFound, map[string]interface{}{"success": false, "message": "Arista no encontrada"})
+			return
+		}
+		if body.CapacidadFlujo != nil && *body.CapacidadFlujo > 0 {
+			curCap = *body.CapacidadFlujo
+		}
+		if body.DistanciaKM != nil && *body.DistanciaKM > 0 {
+			curDist = *body.DistanciaKM
+		}
+		if body.CostoUnitario != nil && *body.CostoUnitario > 0 {
+			curCost = *body.CostoUnitario
+		}
+		_, err := dbConn.Exec(
+			"UPDATE Arista SET CapacidadFlujo = ?, DistanciaKM = ?, CostoUnitario = ? WHERE IDArista = ?",
+			curCap, curDist, curCost, id,
+		)
+		if err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]interface{}{"success": false, "message": err.Error()})
+			return
+		}
+		logAudit(1, "Arista", "UPDATE", fmt.Sprintf("Arista #%d actualizada (Go): %.1fkm, $%.2f/km, cap=%.0f", id, curDist, curCost, curCap))
+		writeJSON(w, http.StatusOK, map[string]interface{}{
+			"success":        true,
+			"message":        "Arista actualizada correctamente",
+			"IDArista":       id,
+			"DistanciaKM":    curDist,
+			"CostoUnitario":  curCost,
+			"CapacidadFlujo": curCap,
+		})
+		return
+	}
+
+	writeJSON(w, http.StatusMethodNotAllowed, map[string]interface{}{"success": false, "message": "Method not allowed"})
+}
+
+func handleNodoByID(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPut {
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]interface{}{"success": false, "message": "Method not allowed"})
+		return
+	}
+	parts := strings.Split(strings.Trim(r.URL.Path, "/"), "/")
+	id, err := strconv.Atoi(parts[len(parts)-1])
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]interface{}{"success": false, "message": "ID de nodo inválido"})
+		return
+	}
+	var body struct {
+		TipoNodo string `json:"TipoNodo"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || strings.TrimSpace(body.TipoNodo) == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]interface{}{"success": false, "message": "TipoNodo es obligatorio"})
+		return
+	}
+	_, err = dbConn.Exec("UPDATE Nodo SET TipoNodo = ? WHERE IDNodo = ?", strings.TrimSpace(body.TipoNodo), id)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]interface{}{"success": false, "message": err.Error()})
+		return
+	}
+	logAudit(1, "Nodo", "UPDATE", fmt.Sprintf("Nodo #%d actualizado (Go) a tipo '%s'", id, body.TipoNodo))
+	writeJSON(w, http.StatusOK, map[string]interface{}{"success": true, "message": "Nodo actualizado", "IDNodo": id, "TipoNodo": body.TipoNodo})
+}
+
+func handleCalibrarPesos(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]interface{}{"success": false, "message": "Method not allowed"})
+		return
+	}
+	// Pesos realistas diferenciados: rutas directas más cortas pero con peajes caros vs rutas vía Callao más largas pero económicas
+	presets := []struct {
+		id   int
+		dist float64
+		cost float64
+	}{
+		{1, 12.0, 1.60}, // Nodo 1 -> Nodo 2 (Lima Norte -> Callao): 12km, $19.20
+		{2, 14.0, 1.80}, // Nodo 2 -> Nodo 4 (Callao -> Ate): 14km, $25.20  => Total 1->2->4: 26km, $44.40
+		{3, 35.0, 5.50}, // Nodo 3 -> Nodo 4 (Arequipa -> Ate directa): 35km, $192.50
+		{4, 18.0, 6.20}, // Nodo 1 -> Nodo 4 (Directa autopista peaje): 18km, $111.60
+		{5, 20.0, 5.80}, // Escenario 2: 1 -> 4 directa: 20km, $116.00
+		{6, 28.0, 1.90}, // Escenario 2: 3 -> 2 (Arequipa -> Callao): 28km, $53.20 => 3->2->4: 42km, $78.40
+	}
+	updated := 0
+	for _, p := range presets {
+		res, err := dbConn.Exec("UPDATE Arista SET DistanciaKM = ?, CostoUnitario = ? WHERE IDArista = ?", p.dist, p.cost, p.id)
+		if err == nil {
+			if n, _ := res.RowsAffected(); n > 0 {
+				updated++
+			}
+		}
+	}
+	logAudit(1, "Arista", "UPDATE", fmt.Sprintf("Calibración de pesos diferenciados (Go): %d aristas actualizadas para Dijkstra Distancia vs Costo", updated))
+	writeJSON(w, http.StatusOK, map[string]interface{}{
+		"success": true,
+		"message": "Pesos de red calibrados con tarifas y distancias reales diferenciadas (ahora Mínima Distancia y Mínimo Costo elegirán rutas distintas)",
+		"updated": updated,
+	})
 }
 
 func handleSimular(w http.ResponseWriter, r *http.Request) {
@@ -708,8 +846,11 @@ func main() {
 	mux.HandleFunc("/health", withCORS(handleHealth))
 	mux.HandleFunc("/api/red/health", withCORS(handleHealth))
 	mux.HandleFunc("/api/red/nodos", withCORS(handleNodos))
+	mux.HandleFunc("/api/red/nodos/", withCORS(handleNodoByID))
 	mux.HandleFunc("/api/red/escenarios", withCORS(handleEscenarios))
 	mux.HandleFunc("/api/red/aristas", withCORS(handleAristas))
+	mux.HandleFunc("/api/red/aristas/", withCORS(handleAristaByID))
+	mux.HandleFunc("/api/red/calibrar-pesos", withCORS(handleCalibrarPesos))
 	mux.HandleFunc("/api/red/simular/", withCORS(handleSimular))
 	mux.HandleFunc("/api/red/dijkstra", withCORS(handleDijkstraCalcular))
 	mux.HandleFunc("/api/red/dijkstra/calcular", withCORS(handleDijkstraCalcular))

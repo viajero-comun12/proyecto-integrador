@@ -28,6 +28,7 @@ export function CentrosPage() {
   const [isConfirmOpen, setIsConfirmOpen] = useState(false);
   const [centroToDelete, setCentroToDelete] = useState(null);
   const [actionLoading, setActionLoading] = useState(false);
+  const [actionFeedback, setActionFeedback] = useState(null);
 
   const loadData = async () => {
     try {
@@ -78,12 +79,16 @@ export function CentrosPage() {
     if (!centroToDelete) return;
     try {
       setActionLoading(true);
+      setActionFeedback(null);
       await centroService.delete(centroToDelete.IDCentro);
       setIsConfirmOpen(false);
       setCentroToDelete(null);
+      setActionFeedback({ type: 'success', message: `Centro "${centroToDelete.Nombre}" eliminado correctamente.` });
       await loadData();
     } catch (err) {
-      alert(err.message || 'Error al eliminar');
+      setIsConfirmOpen(false);
+      setCentroToDelete(null);
+      setActionFeedback({ type: 'warning', message: err.message || 'No se pudo eliminar el centro.' });
     } finally {
       setActionLoading(false);
     }
@@ -136,13 +141,44 @@ export function CentrosPage() {
         </div>
       )}
 
+      {/* Feedback de acciones (ej. protección de integridad referencial) */}
+      {actionFeedback && (
+        <div
+          className={`p-3.5 rounded-xl border text-xs flex items-start justify-between gap-3 ${
+            actionFeedback.type === 'success'
+              ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+              : 'bg-amber-50 border-amber-300 text-amber-950'
+          }`}
+        >
+          <span className="font-semibold leading-relaxed">{actionFeedback.message}</span>
+          <button
+            type="button"
+            onClick={() => setActionFeedback(null)}
+            className="text-slate-500 hover:text-slate-800 font-bold cursor-pointer shrink-0"
+          >
+            ✕
+          </button>
+        </div>
+      )}
+
       {/* Grid of Centros */}
       {loading ? (
         <div className="py-16 text-center text-slate-400">Cargando centros...</div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
           {centros.map((centro) => {
-            const ocupacionPct = Math.min(100, Math.round(((centro.TotalDispositivosAlmacenados || 0) / (centro.Capacidad || 1)) * 100));
+            const almacenados = Number(centro.TotalDispositivosAlmacenados || 0);
+            const capacidad = Number(centro.Capacidad || 0);
+            const rawPct = capacidad > 0 ? Math.min(100, (almacenados / capacidad) * 100) : 0;
+            const ocupacionLabel =
+              rawPct === 0
+                ? '0%'
+                : rawPct < 0.1
+                ? `${rawPct.toFixed(2)}%`
+                : rawPct < 10
+                ? `${rawPct.toFixed(1)}%`
+                : `${Math.round(rawPct)}%`;
+            const barWidth = almacenados > 0 ? Math.max(rawPct, 3) : 0;
 
             return (
               <Card
@@ -179,21 +215,23 @@ export function CentrosPage() {
                         Capacidad de Almacenamiento:
                       </span>
                       <span className="text-slate-900 font-mono">
-                        {centro.Capacidad?.toLocaleString()} {centro.UnidadMedida}
+                        {capacidad.toLocaleString()} {centro.UnidadMedida}
                       </span>
                     </div>
 
                     <div>
-                      <div className="flex justify-between text-[11px] text-slate-500 mb-1">
-                        <span>Ocupación Actual: {centro.TotalDispositivosAlmacenados || 0} RAEE</span>
-                        <span className="font-bold">{ocupacionPct}%</span>
+                      <div className="flex justify-between text-[11px] text-slate-600 mb-1">
+                        <span>
+                          Ocupación Actual: <strong className="text-slate-900">{almacenados.toLocaleString()}</strong> / {capacidad.toLocaleString()} RAEE
+                        </span>
+                        <span className="font-bold font-mono text-[#910048]">{ocupacionLabel}</span>
                       </div>
-                      <div className="w-full bg-slate-200 rounded-full h-2">
+                      <div className="w-full bg-slate-200 rounded-full h-2.5 overflow-hidden">
                         <div
-                          className={`h-2 rounded-full transition-all duration-500 ${
-                            ocupacionPct > 85 ? 'bg-rose-500' : ocupacionPct > 60 ? 'bg-amber-500' : 'bg-emerald-500'
+                          className={`h-2.5 rounded-full transition-all duration-500 ${
+                            rawPct > 85 ? 'bg-rose-500' : rawPct > 60 ? 'bg-amber-500' : 'bg-[#910048]'
                           }`}
-                          style={{ width: `${ocupacionPct}%` }}
+                          style={{ width: `${barWidth}%` }}
                         />
                       </div>
                     </div>

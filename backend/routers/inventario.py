@@ -141,14 +141,38 @@ def create_alerta(item: AlertaCreate):
 @router.put("/alertas/{id}/toggle")
 def toggle_alerta(id: int):
     try:
-        current = db.query_one("SELECT Activa FROM Alerta WHERE IDAlerta = ?", (id,))
+        current = db.query_one("SELECT IDAlerta, Nombre, Tipo, Activa FROM Alerta WHERE IDAlerta = ?", (id,))
         if not current:
             raise HTTPException(status_code=404, detail={"success": False, "message": "Alerta no encontrada"})
 
         nuevo_estado = 0 if current["Activa"] else 1
         db.execute("UPDATE Alerta SET Activa = ? WHERE IDAlerta = ?", (nuevo_estado, id))
         estado_msg = "reactivada" if nuevo_estado else "resuelta"
-        return {"success": True, "message": f"Alerta {estado_msg}"}
+
+        db.log_audit(1, "Alerta", "UPDATE", f"Alerta #{id} ({current['Nombre']}) marcada como {estado_msg}")
+
+        if nuevo_estado == 0:
+            sns_result = publish_raee_event(
+                subject=f"ALERTA RESUELTA RAEE: {current['Nombre']}",
+                message=(
+                    f"La alerta de tipo '{current['Tipo']}' titulada '{current['Nombre']}' (ID #{id}) "
+                    f"ha sido atendida y marcada como RESUELTA en EcoRAEE Cloud. Condiciones normalizadas en almacen."
+                ),
+                event_type="ALERTA_RESUELTA",
+                metadata={"IDAlerta": id, "Nombre": current["Nombre"], "Tipo": current["Tipo"], "Estado": "Resuelta"}
+            )
+        else:
+            sns_result = publish_raee_event(
+                subject=f"ALERTA REACTIVADA RAEE: {current['Nombre']}",
+                message=(
+                    f"La alerta '{current['Nombre']}' (ID #{id}, tipo '{current['Tipo']}') "
+                    f"ha sido REACTIVADA y requiere atencion inmediata en almacen."
+                ),
+                event_type="ALERTA_REACTIVADA",
+                metadata={"IDAlerta": id, "Nombre": current["Nombre"], "Tipo": current["Tipo"], "Estado": "Activa"}
+            )
+
+        return {"success": True, "message": f"Alerta {estado_msg}", "sns": sns_result}
     except HTTPException:
         raise
     except Exception as e:

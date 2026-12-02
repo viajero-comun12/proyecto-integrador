@@ -163,6 +163,19 @@ def update_solicitud(id: int, item: SolicitudUpdate):
         )
 
         db.log_audit(1, "Solicitud", "UPDATE", f"Actualización de Solicitud #{id}: Estado -> {item.Estado}")
+
+        if item.Estado == "Completada":
+            try:
+                from services.sns_service import publish_raee_event
+                publish_raee_event(
+                    subject=f"SOLICITUD RAEE COMPLETADA: #{id}",
+                    message=f"La solicitud de recoleccion #{id} ha sido marcada como COMPLETADA en EcoRAEE Cloud.",
+                    event_type="SOLICITUD_COMPLETADA",
+                    metadata={"IDSolicitud": id, "Estado": "Completada"}
+                )
+            except Exception:
+                pass
+
         updated = db.query_one("SELECT * FROM Solicitud WHERE IDSolicitud = ?", (id,))
         return {"success": True, "message": "Solicitud actualizada", "data": updated}
     except HTTPException:
