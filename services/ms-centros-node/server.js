@@ -1,7 +1,6 @@
 const express = require('express');
 const cors = require('cors');
 const mysql = require('mysql2/promise');
-const sqlite3 = require('sqlite3').verbose();
 const { URL } = require('url');
 
 const app = express();
@@ -44,6 +43,7 @@ function initDB() {
     console.log(`📡 [ms-centros-node] Conectado a Amazon RDS MySQL (${parsed.hostname}:${parsed.port || 3306})`);
   } else {
     dbEngine = 'sqlite';
+    const sqlite3 = require('sqlite3').verbose();
     sqliteDb = new sqlite3.Database(SQLITE_PATH, (err) => {
       if (err) {
         console.error('❌ Error abriendo SQLite:', err.message);

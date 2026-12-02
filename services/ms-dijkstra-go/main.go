@@ -15,7 +15,6 @@ import (
 	"time"
 
 	_ "github.com/go-sql-driver/mysql"
-	_ "modernc.org/sqlite"
 )
 
 type DBConfig struct {
@@ -37,46 +36,36 @@ func cleanEnv(key, def string) string {
 
 func initDB() error {
 	rawURL := cleanEnv("DATABASE_URL", "")
-	if strings.HasPrefix(rawURL, "mysql://") {
-		u, err := url.Parse(rawURL)
-		if err != nil {
-			return fmt.Errorf("invalid mysql DATABASE_URL: %w", err)
-		}
-		user := u.User.Username()
-		pass, _ := u.User.Password()
-		host := u.Hostname()
-		port := u.Port()
-		if port == "" {
-			port = "3306"
-		}
-		dbName := strings.TrimPrefix(u.Path, "/")
-		dsn := fmt.Sprintf("%s:%s@tcp(%s:%s)/%s?parseTime=false&charset=utf8mb4&timeout=5s", user, pass, host, port, dbName)
-		db, err := sql.Open("mysql", dsn)
-		if err != nil {
-			return err
-		}
-		db.SetMaxOpenConns(10)
-		db.SetMaxIdleConns(5)
-		db.SetConnMaxLifetime(5 * time.Minute)
-		if err := db.Ping(); err != nil {
-			log.Printf("⚠️ MySQL ping inicial falló (se reintentará por petición): %v", err)
-		} else {
-			log.Printf("📡 [ms-dijkstra-go] Conectado a Amazon RDS MySQL (%s:%s/%s)", host, port, dbName)
-		}
-		dbConn = db
-		dbDriver = "mysql"
-		return nil
+	if !strings.HasPrefix(rawURL, "mysql://") {
+		return fmt.Errorf("DATABASE_URL debe iniciar con mysql:// para conectar a Amazon RDS MySQL")
 	}
-
-	sqlitePath := cleanEnv("SQLITE_PATH", "/data/ecoraee.db")
-	db, err := sql.Open("sqlite", sqlitePath)
+	u, err := url.Parse(rawURL)
+	if err != nil {
+		return fmt.Errorf("invalid mysql DATABASE_URL: %w", err)
+	}
+	user := u.User.Username()
+	pass, _ := u.User.Password()
+	host := u.Hostname()
+	port := u.Port()
+	if port == "" {
+		port = "3306"
+	}
+	dbName := strings.TrimPrefix(u.Path, "/")
+	dsn := fmt.Sprintf("%s:%s@tcp(%s:%s)/%s?parseTime=false&charset=utf8mb4&timeout=5s", user, pass, host, port, dbName)
+	db, err := sql.Open("mysql", dsn)
 	if err != nil {
 		return err
 	}
-	db.SetMaxOpenConns(1)
-	log.Printf("📁 [ms-dijkstra-go] Conectado a SQLite compartido (%s)", sqlitePath)
+	db.SetMaxOpenConns(10)
+	db.SetMaxIdleConns(5)
+	db.SetConnMaxLifetime(5 * time.Minute)
+	if err := db.Ping(); err != nil {
+		log.Printf("⚠️ MySQL ping inicial falló (se reintentará por petición): %v", err)
+	} else {
+		log.Printf("📡 [ms-dijkstra-go] Conectado a Amazon RDS MySQL (%s:%s/%s)", host, port, dbName)
+	}
 	dbConn = db
-	dbDriver = "sqlite"
+	dbDriver = "mysql"
 	return nil
 }
 
