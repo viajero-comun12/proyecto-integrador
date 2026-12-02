@@ -126,17 +126,35 @@ def update_centro(id: int, item: CentroUpdate):
 @router.delete("/{id}")
 def delete_centro(id: int):
     try:
-        count_row = db.query_one("SELECT COUNT(*) as c FROM Dispositivo WHERE IDCentro = ?", (id,))
-        count = count_row["c"] if count_row else 0
-        if count > 0:
+        existing = db.query_one("SELECT Nombre FROM Centro WHERE IDCentro = ?", (id,))
+        if not existing:
+            raise HTTPException(status_code=404, detail={"success": False, "message": "Centro no encontrado"})
+
+        checks = [
+            ("SELECT COUNT(*) as c FROM Dispositivo WHERE IDCentro = ?", "dispositivo(s) RAEE"),
+            ("SELECT COUNT(*) as c FROM Solicitud WHERE IDCentro = ?", "solicitud(es) logística(s)"),
+            ("SELECT COUNT(*) as c FROM Inventario WHERE IDCentro = ?", "ubicación(es) de inventario"),
+            ("SELECT COUNT(*) as c FROM Nodo WHERE IDCentro = ?", "nodo(s) en la red logística"),
+        ]
+        blockers = []
+        for sql_q, label in checks:
+            row = db.query_one(sql_q, (id,))
+            cnt = int(row["c"]) if row and row.get("c") else 0
+            if cnt > 0:
+                blockers.append(f"{cnt} {label}")
+
+        if blockers:
             raise HTTPException(
                 status_code=400,
-                detail={"success": False, "message": f"No se puede eliminar el centro porque tiene {count} dispositivos RAEE asociados."}
+                detail={
+                    "success": False,
+                    "message": f"No se puede eliminar \"{existing['Nombre']}\" porque tiene registros asociados: {', '.join(blockers)}. Elimine o reasigne primero esas dependencias."
+                }
             )
 
         db.execute("DELETE FROM Centro WHERE IDCentro = ?", (id,))
-        db.log_audit(1, "Centro", "DELETE", f"Eliminación de Centro #{id}")
-        return {"success": True, "message": "Centro eliminado"}
+        db.log_audit(1, "Centro", "DELETE", f"Eliminación de Centro {existing['Nombre']} (#{id})")
+        return {"success": True, "message": "Centro eliminado correctamente"}
     except HTTPException:
         raise
     except Exception as e:

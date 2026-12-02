@@ -9,7 +9,11 @@ export function getBaseUrl() {
   if (import.meta.env.VITE_API_URL) {
     return import.meta.env.VITE_API_URL.replace(/\/+$/, '');
   }
-  // En producción (S3/EC2), si el frontend se sirve desde el mismo host o proxy:
+  // En producción servida por Amazon CloudFront (HTTPS unificado S3 + ALB /api/*):
+  if (typeof window !== 'undefined' && window.location.hostname.includes('cloudfront.net')) {
+    return `${window.location.origin}/api`;
+  }
+  // En desarrollo local:
   return 'http://localhost:5000/api';
 }
 

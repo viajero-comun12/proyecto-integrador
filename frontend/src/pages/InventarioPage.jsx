@@ -59,7 +59,18 @@ export function InventarioPage() {
 
   const handleToggleAlerta = async (id) => {
     try {
-      await inventarioService.toggleAlerta(id);
+      const res = await inventarioService.toggleAlerta(id);
+      if (res?.sns?.published) {
+        setSnsBanner({
+          type: 'success',
+          message: `${res.message} y notificación enviada por Amazon SNS (MessageId: ${res.sns.message_id}). Revisa tu correo.`
+        });
+      } else if (res?.sns) {
+        setSnsBanner({
+          type: 'warning',
+          message: `${res.message} en BD, pero SNS reportó: ${res.sns.error || 'No enviado'}`
+        });
+      }
       await loadData();
     } catch (err) {
       alert(err.message || 'Error al cambiar estado de alerta');

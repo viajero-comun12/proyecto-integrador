@@ -55,11 +55,23 @@ export const redService = {
     const res = await api.get('/red/nodos');
     return res.data;
   },
+  updateNodo: async (idNodo, data) => {
+    return await api.put(`/red/nodos/${idNodo}`, data);
+  },
   createEscenario: async (data) => {
     return await api.post('/red/escenarios', data);
   },
   addArista: async (data) => {
     return await api.post('/red/aristas', data);
+  },
+  updateArista: async (idArista, data) => {
+    return await api.put(`/red/aristas/${idArista}`, data);
+  },
+  deleteArista: async (idArista) => {
+    return await api.delete(`/red/aristas/${idArista}`);
+  },
+  calibrarPesos: async () => {
+    return await api.post('/red/calibrar-pesos');
   },
   simularFlujo: async (idEscenario) => {
     return await api.post(`/red/simular/${idEscenario}`);

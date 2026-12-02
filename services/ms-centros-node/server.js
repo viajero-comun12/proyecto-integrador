@@ -228,17 +228,35 @@ app.put('/api/centros/:id', async (req, res) => {
 app.delete('/api/centros/:id', async (req, res) => {
   try {
     const id = Number(req.params.id);
-    const countRow = await queryOne('SELECT COUNT(*) as c FROM Dispositivo WHERE IDCentro = ?', [id]);
-    const count = countRow ? Number(countRow.c) : 0;
-    if (count > 0) {
+    const existing = await queryOne('SELECT Nombre FROM Centro WHERE IDCentro = ?', [id]);
+    if (!existing) {
+      return res.status(404).json({ success: false, message: 'Centro no encontrado' });
+    }
+
+    const checks = [
+      { sql: 'SELECT COUNT(*) as c FROM Dispositivo WHERE IDCentro = ?', label: 'dispositivo(s) RAEE' },
+      { sql: 'SELECT COUNT(*) as c FROM Solicitud WHERE IDCentro = ?', label: 'solicitud(es) logística(s)' },
+      { sql: 'SELECT COUNT(*) as c FROM Inventario WHERE IDCentro = ?', label: 'ubicación(es) de inventario' },
+      { sql: 'SELECT COUNT(*) as c FROM Nodo WHERE IDCentro = ?', label: 'nodo(s) en la red logística' }
+    ];
+
+    const blockers = [];
+    for (const chk of checks) {
+      const row = await queryOne(chk.sql, [id]);
+      const cnt = row ? Number(row.c) : 0;
+      if (cnt > 0) blockers.push(`${cnt} ${chk.label}`);
+    }
+
+    if (blockers.length > 0) {
       return res.status(400).json({
         success: false,
-        message: `No se puede eliminar el centro porque tiene ${count} dispositivos RAEE asociados.`
+        message: `No se puede eliminar "${existing.Nombre}" porque tiene registros asociados: ${blockers.join(', ')}. Elimine o reasigne primero esas dependencias.`
       });
     }
+
     await execSql('DELETE FROM Centro WHERE IDCentro = ?', [id]);
-    await logAudit(1, 'Centro', 'DELETE', `Eliminación de Centro (Node.js) #${id}`);
-    res.json({ success: true, microservice: 'ms-centros-node', message: 'Centro eliminado' });
+    await logAudit(1, 'Centro', 'DELETE', `Eliminación de Centro (Node.js) ${existing.Nombre} (#${id})`);
+    res.json({ success: true, microservice: 'ms-centros-node', message: 'Centro eliminado correctamente' });
   } catch (err) {
     res.status(500).json({ success: false, message: err.message });
   }
