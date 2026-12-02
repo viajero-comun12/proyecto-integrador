@@ -13,6 +13,7 @@ export function CentrosPage() {
   const [centros, setCentros] = useState([]);
   const [catalogos, setCatalogos] = useState({});
   const [loading, setLoading] = useState(true);
+  const [serviceError, setServiceError] = useState(null);
 
   // Modal
   const [isFormOpen, setIsFormOpen] = useState(false);
@@ -31,6 +32,7 @@ export function CentrosPage() {
   const loadData = async () => {
     try {
       setLoading(true);
+      setServiceError(null);
       const [cRes, catRes] = await Promise.all([
         centroService.getAll(),
         catalogoService.getAll()
@@ -39,6 +41,8 @@ export function CentrosPage() {
       setCatalogos(catRes);
     } catch (err) {
       console.error('Error cargando centros:', err);
+      setServiceError(err.message || 'El microservicio de Centros (Node.js 20) no está disponible temporalmente.');
+      setCentros([]);
     } finally {
       setLoading(false);
     }
@@ -90,11 +94,11 @@ export function CentrosPage() {
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-extrabold text-slate-900 tracking-tight flex items-center gap-2">
-            <Warehouse className="w-7 h-7 text-emerald-600" />
+          <h1 className="text-xl sm:text-2xl font-extrabold text-slate-900 tracking-tight flex items-center gap-2">
+            <Warehouse className="w-6 h-6 sm:w-7 sm:h-7 text-[#910048] shrink-0" />
             Centros de Acopio y Plantas de Tratamiento
           </h1>
-          <p className="text-sm text-slate-500 mt-1">
+          <p className="text-xs sm:text-sm text-slate-500 mt-1">
             Red de infraestructuras para almacenamiento temporal, desensamble y transferencia a destinos finales.
           </p>
         </div>
@@ -102,6 +106,7 @@ export function CentrosPage() {
         <Button
           variant="primary"
           icon={Plus}
+          className="w-full sm:w-auto justify-center"
           onClick={() => {
             setFormData({
               Nombre: '',
@@ -117,6 +122,19 @@ export function CentrosPage() {
           Nuevo Centro
         </Button>
       </div>
+
+      {/* Aislamiento de fallos si el microservicio Node.js está caído */}
+      {serviceError && (
+        <div className="p-4 rounded-xl bg-amber-50 border-2 border-amber-300 text-amber-950 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
+          <div>
+            <p className="font-extrabold text-sm">Aislamiento de Fallos Activo — Microservicio Node.js (Centros) Detenido</p>
+            <p className="mt-1 opacity-90">{serviceError}</p>
+          </div>
+          <Button variant="primary" size="sm" onClick={loadData}>
+            Reintentar conexión
+          </Button>
+        </div>
+      )}
 
       {/* Grid of Centros */}
       {loading ? (

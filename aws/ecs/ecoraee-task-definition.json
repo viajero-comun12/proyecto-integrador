@@ -1,0 +1,90 @@
+{
+  "family": "ecoraee-cloud-polyglot-task",
+  "networkMode": "awsvpc",
+  "requiresCompatibilities": ["FARGATE"],
+  "cpu": "1024",
+  "memory": "2048",
+  "executionRoleArn": "arn:aws:iam::<ACCOUNT_ID>:role/ecsTaskExecutionRole",
+  "taskRoleArn": "arn:aws:iam::<ACCOUNT_ID>:role/EcoRAEE-EC2-Backend-Role",
+  "containerDefinitions": [
+    {
+      "name": "ms-core-python",
+      "image": "<ACCOUNT_ID>.dkr.ecr.us-east-1.amazonaws.com/ecoraee-ms-core-python:latest",
+      "essential": false,
+      "portMappings": [{ "containerPort": 5001, "protocol": "tcp" }],
+      "environment": [
+        { "name": "PORT", "value": "5001" },
+        { "name": "AWS_REGION", "value": "us-east-1" },
+        { "name": "AWS_S3_BUCKET_EVIDENCIAS", "value": "<TU_BUCKET_EVIDENCIAS>" },
+        { "name": "AWS_SNS_TOPIC_ARN", "value": "arn:aws:sns:us-east-1:<ACCOUNT_ID>:EcoRAEE-Alertas-Eventos" },
+        { "name": "DATABASE_URL", "value": "mysql://postgres:<PASSWORD>@<RDS_ENDPOINT>:3306/ecoraee" },
+        { "name": "REDIS_URL", "value": "redis://<ELASTICACHE_ENDPOINT>:6379/0" },
+        { "name": "MS_DIJKSTRA_URL", "value": "http://127.0.0.1:5002/health" },
+        { "name": "MS_CENTROS_URL", "value": "http://127.0.0.1:5003/health" },
+        { "name": "MS_AUDITORIA_URL", "value": "http://127.0.0.1:5004/health" }
+      ],
+      "logConfiguration": {
+        "logDriver": "awslogs",
+        "options": {
+          "awslogs-group": "/ecs/ecoraee-cloud",
+          "awslogs-region": "us-east-1",
+          "awslogs-stream-prefix": "ms-core-python"
+        }
+      }
+    },
+    {
+      "name": "ms-dijkstra-go",
+      "image": "<ACCOUNT_ID>.dkr.ecr.us-east-1.amazonaws.com/ecoraee-ms-dijkstra-go:latest",
+      "essential": false,
+      "portMappings": [{ "containerPort": 5002, "protocol": "tcp" }],
+      "environment": [
+        { "name": "PORT", "value": "5002" },
+        { "name": "DATABASE_URL", "value": "mysql://postgres:<PASSWORD>@<RDS_ENDPOINT>:3306/ecoraee" }
+      ],
+      "logConfiguration": {
+        "logDriver": "awslogs",
+        "options": {
+          "awslogs-group": "/ecs/ecoraee-cloud",
+          "awslogs-region": "us-east-1",
+          "awslogs-stream-prefix": "ms-dijkstra-go"
+        }
+      }
+    },
+    {
+      "name": "ms-centros-node",
+      "image": "<ACCOUNT_ID>.dkr.ecr.us-east-1.amazonaws.com/ecoraee-ms-centros-node:latest",
+      "essential": false,
+      "portMappings": [{ "containerPort": 5003, "protocol": "tcp" }],
+      "environment": [
+        { "name": "PORT", "value": "5003" },
+        { "name": "DATABASE_URL", "value": "mysql://postgres:<PASSWORD>@<RDS_ENDPOINT>:3306/ecoraee" }
+      ],
+      "logConfiguration": {
+        "logDriver": "awslogs",
+        "options": {
+          "awslogs-group": "/ecs/ecoraee-cloud",
+          "awslogs-region": "us-east-1",
+          "awslogs-stream-prefix": "ms-centros-node"
+        }
+      }
+    },
+    {
+      "name": "ms-auditoria-java",
+      "image": "<ACCOUNT_ID>.dkr.ecr.us-east-1.amazonaws.com/ecoraee-ms-auditoria-java:latest",
+      "essential": false,
+      "portMappings": [{ "containerPort": 5004, "protocol": "tcp" }],
+      "environment": [
+        { "name": "PORT", "value": "5004" },
+        { "name": "DATABASE_URL", "value": "mysql://postgres:<PASSWORD>@<RDS_ENDPOINT>:3306/ecoraee" }
+      ],
+      "logConfiguration": {
+        "logDriver": "awslogs",
+        "options": {
+          "awslogs-group": "/ecs/ecoraee-cloud",
+          "awslogs-region": "us-east-1",
+          "awslogs-stream-prefix": "ms-auditoria-java"
+        }
+      }
+    }
+  ]
+}

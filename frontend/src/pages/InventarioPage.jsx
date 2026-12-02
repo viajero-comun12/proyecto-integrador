@@ -29,6 +29,7 @@ export function InventarioPage() {
   // Modales
   const [isAlertModalOpen, setIsAlertModalOpen] = useState(false);
   const [newAlert, setNewAlert] = useState({ Nombre: '', Tipo: 'Capacidad Máxima', IDInventario: '' });
+  const [snsBanner, setSnsBanner] = useState(null);
   const [isSlotModalOpen, setIsSlotModalOpen] = useState(false);
   const [newSlot, setNewSlot] = useState({ IDCentro: '', Estante_Pasillo: '' });
 
@@ -69,9 +70,25 @@ export function InventarioPage() {
     e.preventDefault();
     if (!newAlert.Nombre.trim()) return;
     try {
-      await inventarioService.createAlerta(newAlert);
+      const payload = {
+        ...newAlert,
+        IDInventario: newAlert.IDInventario ? Number(newAlert.IDInventario) : null
+      };
+      const res = await inventarioService.createAlerta(payload);
       setIsAlertModalOpen(false);
       setNewAlert({ Nombre: '', Tipo: 'Capacidad Máxima', IDInventario: '' });
+
+      if (res?.sns?.published) {
+        setSnsBanner({
+          type: 'success',
+          message: `Alerta guardada en BD y enviada por Amazon SNS (MessageId: ${res.sns.message_id}). Revisa tu correo electrónico.`
+        });
+      } else if (res?.sns) {
+        setSnsBanner({
+          type: 'warning',
+          message: `Alerta guardada en BD, pero Amazon SNS no pudo enviarla: ${res.sns.error || 'Topic ARN o permisos IAM pendientes'}`
+        });
+      }
       await loadData();
     } catch (err) {
       alert(err.message || 'Error al registrar alerta');
@@ -105,19 +122,20 @@ export function InventarioPage() {
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-extrabold text-slate-900 tracking-tight flex items-center gap-2">
-            <PackageSearch className="w-7 h-7 text-emerald-600" />
+          <h1 className="text-xl sm:text-2xl font-extrabold text-slate-900 tracking-tight flex items-center gap-2">
+            <PackageSearch className="w-6 h-6 sm:w-7 sm:h-7 text-[#910048] shrink-0" />
             Inventario Físico, Alertas e Indicadores
           </h1>
-          <p className="text-sm text-slate-500 mt-1">
+          <p className="text-xs sm:text-sm text-slate-500 mt-1">
             Ubicaciones en estantes/pasillos, semáforo de alertas ambientales e indicadores de economía circular.
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <Button
             variant="outline"
             icon={AlertTriangle}
+            className="flex-1 sm:flex-none justify-center"
             onClick={() => setIsAlertModalOpen(true)}
           >
             Nueva Alerta
@@ -125,6 +143,7 @@ export function InventarioPage() {
           <Button
             variant="primary"
             icon={Plus}
+            className="flex-1 sm:flex-none justify-center"
             onClick={() => {
               setNewSlot({ IDCentro: catalogos.centros?.[0]?.IDCentro || '', Estante_Pasillo: '' });
               setIsSlotModalOpen(true);
@@ -135,10 +154,36 @@ export function InventarioPage() {
         </div>
       </div>
 
+      {snsBanner && (
+        <div
+          className={`p-3.5 rounded-xl border text-xs flex items-start justify-between gap-3 ${
+            snsBanner.type === 'success'
+              ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+              : 'bg-amber-50 border-amber-200 text-amber-900'
+          }`}
+        >
+          <div className="flex items-start gap-2.5 min-w-0">
+            {snsBanner.type === 'success' ? (
+              <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+            ) : (
+              <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+            )}
+            <span className="font-medium break-words">{snsBanner.message}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setSnsBanner(null)}
+            className="text-slate-500 hover:text-slate-800 shrink-0 cursor-pointer"
+          >
+            <XCircle className="w-4 h-4" />
+          </button>
+        </div>
+      )}
+
       {/* Indicadores de Economía Circular */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         {indicadores.map((ind) => (
-          <Card key={ind.IDIndicador} className="border-emerald-100 bg-gradient-to-br from-white to-emerald-50/40">
+          <Card key={ind.IDIndicador} className="border-slate-200 bg-white shadow-xs">
             <div className="flex items-center justify-between">
               <div>
                 <p className="text-[11px] font-bold uppercase tracking-wider text-emerald-700">{ind.Tipo}</p>
@@ -167,19 +212,19 @@ export function InventarioPage() {
             {alertas.map((a) => (
               <div
                 key={a.IDAlerta}
-                className={`p-3.5 rounded-xl border flex items-center justify-between gap-4 transition-all
+                className={`p-3.5 rounded-xl border flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4 transition-all
                   ${a.Activa 
                     ? 'bg-rose-50/80 border-rose-200 text-rose-900' 
                     : 'bg-slate-50 border-slate-200 text-slate-500 opacity-60'}`}
               >
-                <div className="flex items-start gap-3">
+                <div className="flex items-start gap-3 min-w-0">
                   <div className={`p-2 rounded-lg shrink-0 ${a.Activa ? 'bg-rose-100 text-rose-600' : 'bg-slate-200 text-slate-500'}`}>
                     <AlertTriangle className="w-5 h-5" />
                   </div>
-                  <div>
-                    <div className="flex items-center gap-2">
-                      <span className="font-bold text-sm">{a.Nombre}</span>
-                      <span className="text-[10px] uppercase font-bold px-2 py-0.5 rounded bg-white/80 border">
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-bold text-sm break-words">{a.Nombre}</span>
+                      <span className="text-[10px] uppercase font-bold px-2 py-0.5 rounded bg-white/80 border shrink-0">
                         {a.Tipo}
                       </span>
                     </div>
@@ -193,7 +238,7 @@ export function InventarioPage() {
                   size="sm"
                   variant={a.Activa ? 'outline' : 'ghost'}
                   onClick={() => handleToggleAlerta(a.IDAlerta)}
-                  className="shrink-0 text-xs"
+                  className="w-full sm:w-auto justify-center shrink-0 text-xs"
                 >
                   {a.Activa ? 'Resolver Alerta' : 'Reactivar'}
                 </Button>

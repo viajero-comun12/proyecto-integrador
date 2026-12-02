@@ -1,11 +1,15 @@
 from fastapi import APIRouter, HTTPException
 from db import database as db
+from services.cache_service import cache_get, cache_set
 
 router = APIRouter(prefix="/catalogos", tags=["Catálogos"])
 
 @router.get("/all")
 def get_all_catalogos():
     try:
+        cached = cache_get("catalogos:all")
+        if cached is not None:
+            return {"success": True, "cache": "HIT (ElastiCache Redis)", "data": cached}
         roles = db.query_all("SELECT * FROM Rol ORDER BY NombreRol")
         organizaciones = db.query_all("SELECT * FROM Organizacion ORDER BY NombreEmpresa")
         usuarios = db.query_all("""
@@ -33,23 +37,26 @@ def get_all_catalogos():
             ORDER BY c.Nombre
         """)
 
+        payload = {
+            "roles": roles,
+            "organizaciones": organizaciones,
+            "usuarios": usuarios,
+            "categorias": categorias,
+            "marcas": marcas,
+            "condiciones": condiciones,
+            "lotes": lotes,
+            "tratamientos": tratamientos,
+            "tiposCentro": tipos_centro,
+            "ubicaciones": ubicaciones,
+            "capacidades": capacidades,
+            "destinos": destinos,
+            "centros": centros
+        }
+        cache_set("catalogos:all", payload, ttl_seconds=60)
         return {
             "success": True,
-            "data": {
-                "roles": roles,
-                "organizaciones": organizaciones,
-                "usuarios": usuarios,
-                "categorias": categorias,
-                "marcas": marcas,
-                "condiciones": condiciones,
-                "lotes": lotes,
-                "tratamientos": tratamientos,
-                "tiposCentro": tipos_centro,
-                "ubicaciones": ubicaciones,
-                "capacidades": capacidades,
-                "destinos": destinos,
-                "centros": centros
-            }
+            "cache": "MISS (Base de Datos Central)",
+            "data": payload
         }
     except Exception as e:
         raise HTTPException(status_code=500, detail={"success": False, "message": str(e)})

@@ -93,9 +93,18 @@ export function SolicitudesPage() {
 
   const columns = [
     {
-      header: 'ID Solicitud',
+      header: 'ID / UUID Custodia',
       key: 'IDSolicitud',
-      render: (val) => <span className="font-mono font-bold text-slate-800">#{val}</span>
+      render: (val, row) => (
+        <div>
+          <span className="font-mono font-bold text-slate-800">#{val}</span>
+          {row.UUID && (
+            <span className="font-mono text-[10px] text-emerald-700/80 font-semibold block" title={row.UUID}>
+              {row.UUID.substring(0, 8)}...
+            </span>
+          )}
+        </div>
+      )
     },
     {
       header: 'Fecha Creación',
@@ -176,11 +185,11 @@ export function SolicitudesPage() {
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-extrabold text-slate-900 tracking-tight flex items-center gap-2">
-            <Truck className="w-7 h-7 text-emerald-600" />
+          <h1 className="text-xl sm:text-2xl font-extrabold text-slate-900 tracking-tight flex items-center gap-2">
+            <Truck className="w-6 h-6 sm:w-7 sm:h-7 text-[#910048] shrink-0" />
             Solicitudes y Movimientos Logísticos
           </h1>
-          <p className="text-sm text-slate-500 mt-1">
+          <p className="text-xs sm:text-sm text-slate-500 mt-1">
             Programación de recolecciones, transportistas, guías de custodia y recepción en centros de acopio.
           </p>
         </div>
@@ -188,6 +197,7 @@ export function SolicitudesPage() {
         <Button
           variant="primary"
           icon={Plus}
+          className="w-full sm:w-auto justify-center"
           onClick={() => setIsFormOpen(true)}
         >
           Nueva Solicitud de Retiro
@@ -235,6 +245,41 @@ export function SolicitudesPage() {
       >
         {detailSolicitud && (
           <div className="space-y-4 text-xs">
+            {detailSolicitud.UUID && (
+              <div className="p-2.5 rounded-xl bg-slate-900 text-white flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <span className="px-2 py-0.5 rounded bg-emerald-400 text-slate-950 font-extrabold text-[10px]">UUID Solicitud</span>
+                  <span className="font-mono text-emerald-300 font-bold select-all">{detailSolicitud.UUID}</span>
+                </div>
+                <span className="text-[10px] text-slate-400">Guía Criptográfica RAEE</span>
+              </div>
+            )}
+
+            {/* Vista Segura de Ruta: Origen ➔ Destino */}
+            <div className="p-3.5 rounded-xl bg-emerald-50/70 border border-emerald-200">
+              <span className="text-[10px] font-extrabold text-emerald-800 uppercase tracking-wider block mb-1.5 flex items-center gap-1.5">
+                <MapPin className="w-3.5 h-3.5 text-emerald-600" />
+                Ruta Segura de Custodia (Origen ➔ Destino)
+              </span>
+              <div className="flex items-center justify-between bg-white p-3 rounded-lg border border-emerald-200/80 font-medium text-slate-800">
+                <div>
+                  <span className="text-[10px] text-slate-400 block font-semibold">PUNTO DE ORIGEN</span>
+                  <span>{detailSolicitud.movimientos?.find(m => m.Tipo === 'Recolección')?.DireccionRecoleccion || detailSolicitud.NombreUsuario}</span>
+                </div>
+                <div className="px-3 text-center">
+                  <span className="text-emerald-700 font-bold">➔</span>
+                  <span className="text-[9px] text-emerald-700 font-bold block">Tránsito Seguro</span>
+                </div>
+                <div className="text-right">
+                  <span className="text-[10px] text-slate-400 block font-semibold">DESTINO FINAL</span>
+                  <span>{detailSolicitud.NombreCentro}</span>
+                </div>
+              </div>
+              <p className="text-[10px] text-slate-500 mt-1.5 italic">
+                🛡️ Por políticas de privacidad y seguridad en transporte RAEE, los puntos intermedios no se exponen al público.
+              </p>
+            </div>
+
             <div className="grid grid-cols-2 gap-3 p-3 rounded-xl bg-slate-50 border border-slate-200">
               <div>
                 <span className="text-slate-400">Solicitante:</span>

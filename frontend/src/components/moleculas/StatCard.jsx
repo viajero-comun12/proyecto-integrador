@@ -30,6 +30,18 @@ export function StatCard({
       bg: 'bg-purple-50 text-purple-600',
       border: 'border-purple-100'
     },
+    maroon: {
+      bg: 'bg-[#fdf2f6] text-[#910048]',
+      border: 'border-[#910048]/20'
+    },
+    navy: {
+      bg: 'bg-[#eff6ff] text-[#002d72]',
+      border: 'border-[#002d72]/20'
+    },
+    gold: {
+      bg: 'bg-[#fffbeb] text-[#996f00]',
+      border: 'border-[#EAAA00]/40'
+    },
     slate: {
       bg: 'bg-slate-100 text-slate-700',
       border: 'border-slate-200'

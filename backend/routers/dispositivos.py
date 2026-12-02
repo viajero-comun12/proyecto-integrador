@@ -1,7 +1,9 @@
 from fastapi import APIRouter, HTTPException, Query, status
 from pydantic import BaseModel
 from typing import Optional
+import uuid
 from db import database as db
+from services.sns_service import publish_raee_event
 
 router = APIRouter(prefix="/dispositivos", tags=["Dispositivos"])
 
@@ -46,6 +48,7 @@ def get_dispositivos(
         sql = """
             SELECT 
                 d.IDDispositivo,
+                d.UUID,
                 d.NumeroSerie,
                 d.Clasificacion,
                 d.IDCategoria,
@@ -104,7 +107,7 @@ def get_dispositivos(
         raise HTTPException(status_code=500, detail={"success": False, "message": str(e)})
 
 @router.get("/{id}")
-def get_dispositivo_by_id(id: int):
+def get_dispositivo_by_id(id: str):
     try:
         dispositivo = db.query_one("""
             SELECT 
@@ -124,32 +127,33 @@ def get_dispositivo_by_id(id: int):
             JOIN Centro ct ON d.IDCentro = ct.IDCentro
             JOIN Usuario u ON d.IDUsuario = u.IDUsuario
             LEFT JOIN Tratamiento t ON d.IDTratamiento = t.IDTratamiento
-            WHERE d.IDDispositivo = ?
-        """, (id,))
+            WHERE d.IDDispositivo = ? OR d.UUID = ?
+        """, (int(id) if id.isdigit() else -1, id))
 
         if not dispositivo:
             raise HTTPException(status_code=404, detail={"success": False, "message": "Dispositivo no encontrado"})
 
+        real_id = dispositivo["IDDispositivo"]
         historial = db.query_all("""
             SELECT IDHistorial, FechaCreacion, Estado
             FROM Estado
             WHERE IDDispositivo = ?
             ORDER BY IDHistorial ASC
-        """, (id,))
+        """, (real_id,))
 
         evaluaciones = db.query_all("""
             SELECT e.IDEvaluacion, e.Fecha, e.Diagnostico, e.CostoEstimado, u.Nombre as Evaluador
             FROM EvaluacionTecnica e
             JOIN Usuario u ON e.IDUsuario = u.IDUsuario
             WHERE e.IDDispositivo = ?
-        """, (id,))
+        """, (real_id,))
 
         inventario = db.query_one("""
             SELECT i.IDInventario, i.Estante_Pasillo, i.FechaIngreso, c.Nombre as Centro
             FROM Inventario i
             JOIN Centro c ON i.IDCentro = c.IDCentro
             WHERE i.IDDispositivo = ?
-        """, (id,))
+        """, (real_id,))
 
         dispositivo["historial"] = historial
         dispositivo["evaluaciones"] = evaluaciones
@@ -178,14 +182,16 @@ def create_dispositivo(item: DispositivoCreate):
                 detail={"success": False, "message": f"El número de serie '{item.NumeroSerie}' ya está registrado en el sistema."}
             )
 
+        device_uuid = str(uuid.uuid4())
         new_id = db.execute(
             """
             INSERT INTO Dispositivo (
-                NumeroSerie, Clasificacion, IDCategoria, IDMarca, IDCondicion, 
+                UUID, NumeroSerie, Clasificacion, IDCategoria, IDMarca, IDCondicion, 
                 IDLote, IDCentro, IDUsuario, IDTratamiento, IDResultado
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
+                device_uuid,
                 item.NumeroSerie.strip(),
                 item.Clasificacion.strip(),
                 item.IDCategoria,
@@ -209,13 +215,22 @@ def create_dispositivo(item: DispositivoCreate):
             item.IDUsuario or 1,
             "Dispositivo",
             "INSERT",
-            f"Registro de RAEE serie {item.NumeroSerie} (ID: {new_id})"
+            f"Registro de RAEE serie {item.NumeroSerie} (UUID: {device_uuid})"
+        )
+
+        publish_raee_event(
+            subject=f"Nuevo Dispositivo RAEE Registrado: {item.NumeroSerie}",
+            message=f"Se ha registrado el equipo {item.NumeroSerie} ({item.Clasificacion}) con UUID {device_uuid}.",
+            event_type="DISPOSITIVO_CREADO",
+            metadata={"IDDispositivo": new_id, "UUID": device_uuid, "NumeroSerie": item.NumeroSerie}
         )
 
         created = db.query_one("SELECT * FROM Dispositivo WHERE IDDispositivo = ?", (new_id,))
         return {
             "success": True,
-            "message": "Dispositivo RAEE registrado exitosamente",
+            "message": "Dispositivo RAEE registrado con éxito",
+            "IDDispositivo": new_id,
+            "UUID": device_uuid,
             "data": created
         }
     except HTTPException:
@@ -269,6 +284,12 @@ def update_dispositivo(id: int, item: DispositivoUpdate):
 
         if item.NuevoEstado and item.NuevoEstado.strip():
             db.execute("INSERT INTO Estado (IDDispositivo, Estado) VALUES (?, ?)", (id, item.NuevoEstado.strip()))
+            publish_raee_event(
+                subject=f"Avance de Trazabilidad RAEE: {current['NumeroSerie']}",
+                message=f"El equipo {current['NumeroSerie']} avanzó al estado: {item.NuevoEstado.strip()}",
+                event_type="ESTADO_ACTUALIZADO",
+                metadata={"IDDispositivo": id, "Estado": item.NuevoEstado.strip()}
+            )
 
         nuevo_estado_desc = f" - Nuevo estado: {item.NuevoEstado}" if item.NuevoEstado else ""
         db.log_audit(
@@ -313,6 +334,13 @@ def add_estado(id: int, item: EstadoCreate):
 
         db.execute("INSERT INTO Estado (IDDispositivo, Estado) VALUES (?, ?)", (id, item.estado.strip()))
         db.log_audit(1, "Estado", "INSERT", f"Nuevo estado para {device['NumeroSerie']}: {item.estado}")
+
+        publish_raee_event(
+            subject=f"Avance de Trazabilidad: {device['NumeroSerie']}",
+            message=f"Nuevo evento registrado en la cadena de custodia: {item.estado.strip()}",
+            event_type="ESTADO_REGISTRADO",
+            metadata={"IDDispositivo": id, "NumeroSerie": device["NumeroSerie"], "Estado": item.estado.strip()}
+        )
 
         historial = db.query_all("SELECT * FROM Estado WHERE IDDispositivo = ? ORDER BY IDHistorial ASC", (id,))
         return {"success": True, "message": "Estado registrado en la trazabilidad", "data": historial}

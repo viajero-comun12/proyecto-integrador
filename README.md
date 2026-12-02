@@ -143,8 +143,45 @@ Abra en su navegador: `http://localhost:5173`
 ---
 
 ## 🧪 Verificación Automatizada de Integración
-Para comprobar la persistencia, la conectividad y todos los endpoints de FastAPI:
+Para comprobar la persistencia, la conectividad, UUIDs, Dijkstra y todos los microservicios:
 ```bash
 python test_fastapi.py
 ```
-*(Verifica 18/18 operaciones de integración de extremo a extremo con código 0).*
+*(Verifica 17/17 operaciones de integración de extremo a extremo, Dijkstra y arquitectura con código 0).*
+
+---
+
+## 🌐 Ecosistema de Microservicios Desacoplados (Puertos 5001-5004)
+
+Para cumplir con arquitecturas cloud empresariales desacopladas, el backend puede ejecutarse como un ecosistema de microservicios independientes:
+
+1. **Microservicio 1 — Trazabilidad & Dispositivos RAEE** (Puerto `5001`): Custodia, ciclo de vida, estados y UUIDs.
+2. **Microservicio 2 — Logística, Rutas & Dijkstra** (Puerto `5002`): Solicitudes, recolección y algoritmo Dijkstra con privacidad.
+3. **Microservicio 3 — Evidencias S3 & Alertas SNS** (Puerto `5003`): Subida de diagnósticos a AWS S3 y alertas críticas a AWS SNS.
+4. **Microservicio 4 — Auditoría & Analytics** (Puerto `5004`): Indicadores de economía circular y logs inmutables.
+5. **API Gateway / Proxy Unificado** (Puerto `5000`): Entrada única centralizada para el frontend.
+
+Para arrancar el ecosistema completo en un solo clic:
+```cmd
+start_microservices.bat
+```
+O con Docker Compose:
+```bash
+docker compose -f docker-compose.microservices.yml up
+```
+
+---
+
+## ☁️ Despliegue en Amazon Web Services (AWS) — Parte III
+
+El proyecto está 100% preparado y optimizado para su despliegue en la nube de AWS conforme a los requerimientos de la Parte III:
+
+- **Amazon S3 (Frontend)**: Alojamiento web estático de la compilación de React (`frontend/dist/`).
+- **Amazon S3 (Evidencias)**: Almacenamiento seguro de informes y fotografías técnicas con CORS configurado.
+- **Amazon EC2 (Backend)**: Servidor FastAPI en Ubuntu/Amazon Linux con servicio systemd y proxy Nginx opcional.
+- **Amazon RDS (Base de Datos)**: Motores PostgreSQL o MySQL con migrador automatizado para las 29 tablas del modelo EER.
+- **Amazon SNS (Mensajería & Alertas)**: Notificaciones por correo electrónico ante incidentes de materiales peligrosos y avances de trazabilidad.
+- **AWS IAM**: Control de accesos con mínimo privilegio, roles sin credenciales en código (`EcoRAEE-EC2-Backend-Role`) y grupos de seguridad.
+
+Consulte la **[Guía Maestra de Despliegue en AWS (Parte III)](./GUIA_DESPLIEGUE_AWS_PARTE_III.md)** para instrucciones paso a paso y el guion cronometrado para la grabación del video de 5 minutos.
+

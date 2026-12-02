@@ -15,12 +15,15 @@ export function Button({
   const baseStyles = 'inline-flex items-center justify-center font-medium rounded-lg transition-all duration-150 focus:outline-none focus:ring-2 focus:ring-offset-1 disabled:opacity-50 disabled:cursor-not-allowed shadow-xs cursor-pointer';
 
   const variants = {
-    primary: 'bg-emerald-600 hover:bg-emerald-700 text-white focus:ring-emerald-500 shadow-emerald-200',
-    secondary: 'bg-slate-800 hover:bg-slate-900 text-white focus:ring-slate-600',
-    outline: 'border border-slate-300 hover:bg-slate-100 text-slate-700 focus:ring-slate-400 bg-white',
-    ghost: 'text-slate-600 hover:bg-slate-100 hover:text-slate-900 focus:ring-slate-300 shadow-none',
+    primary: 'bg-[#910048] hover:bg-[#700037] text-white focus:ring-[#910048] shadow-sm shadow-[#910048]/20',
+    secondary: 'bg-[#002d72] hover:bg-[#001d4a] text-white focus:ring-[#002d72] shadow-sm shadow-[#002d72]/20',
+    gold: 'bg-[#EAAA00] hover:bg-[#c69000] text-slate-950 font-bold focus:ring-[#EAAA00] shadow-sm',
+    accent: 'bg-[#EAAA00] hover:bg-[#c69000] text-slate-950 font-bold focus:ring-[#EAAA00] shadow-sm',
+    outline: 'border border-[#910048]/30 hover:bg-[#fdf2f6] text-[#910048] focus:ring-[#910048] bg-white font-semibold',
+    'outline-navy': 'border border-[#002d72]/30 hover:bg-[#eff6ff] text-[#002d72] focus:ring-[#002d72] bg-white font-semibold',
+    ghost: 'text-slate-600 hover:bg-[#fdf2f6] hover:text-[#910048] focus:ring-[#910048] shadow-none',
     danger: 'bg-rose-600 hover:bg-rose-700 text-white focus:ring-rose-500 shadow-rose-200',
-    success: 'bg-teal-600 hover:bg-teal-700 text-white focus:ring-teal-500'
+    success: 'bg-emerald-600 hover:bg-emerald-700 text-white focus:ring-emerald-500'
   };
 
   const sizes = {

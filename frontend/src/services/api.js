@@ -1,11 +1,35 @@
 // Cliente HTTP base para conexión entre Frontend y Backend de EcoRAEE Cloud
-const BASE_URL = 'http://localhost:5000/api';
+// Soporta tanto despliegue en AWS (EC2/S3) como ejecución local.
+
+export function getBaseUrl() {
+  if (typeof window !== 'undefined') {
+    const saved = localStorage.getItem('ECORAEE_API_URL');
+    if (saved) return saved.replace(/\/+$/, '');
+  }
+  if (import.meta.env.VITE_API_URL) {
+    return import.meta.env.VITE_API_URL.replace(/\/+$/, '');
+  }
+  // En producción (S3/EC2), si el frontend se sirve desde el mismo host o proxy:
+  return 'http://localhost:5000/api';
+}
+
+export function setBaseUrl(url) {
+  if (typeof window !== 'undefined') {
+    if (!url) {
+      localStorage.removeItem('ECORAEE_API_URL');
+    } else {
+      localStorage.setItem('ECORAEE_API_URL', url.trim().replace(/\/+$/, ''));
+    }
+  }
+}
 
 export async function request(endpoint, options = {}) {
-  const url = `${BASE_URL}${endpoint}`;
+  const base = getBaseUrl();
+  const url = `${base}${endpoint}`;
   
+  const isFormData = options.body instanceof FormData;
   const headers = {
-    'Content-Type': 'application/json',
+    ...(isFormData ? {} : { 'Content-Type': 'application/json' }),
     ...(options.headers || {})
   };
 
@@ -14,7 +38,7 @@ export async function request(endpoint, options = {}) {
     headers
   };
 
-  if (config.body && typeof config.body === 'object' && !(config.body instanceof FormData)) {
+  if (config.body && typeof config.body === 'object' && !isFormData) {
     config.body = JSON.stringify(config.body);
   }
 
@@ -23,7 +47,7 @@ export async function request(endpoint, options = {}) {
     const data = await res.json().catch(() => ({}));
 
     if (!res.ok) {
-      const errorMessage = data.message || `Error del servidor (${res.status}): ${res.statusText}`;
+      const errorMessage = data.message || (data.detail && typeof data.detail === 'object' ? data.detail.message : data.detail) || `Error del servidor (${res.status}): ${res.statusText}`;
       throw new Error(errorMessage);
     }
 
@@ -47,8 +71,8 @@ export const api = {
   },
   post: (url, body) => request(url, { method: 'POST', body }),
   put: (url, body) => request(url, { method: 'PUT', body }),
-  delete: (url) => request(url, { method: 'DELETE' })
+  delete: (url) => request(url, { method: 'DELETE' }),
+  upload: (url, formData) => request(url, { method: 'POST', body: formData })
 };
 
 export default api;
-

@@ -63,6 +63,9 @@ export const redService = {
   },
   simularFlujo: async (idEscenario) => {
     return await api.post(`/red/simular/${idEscenario}`);
+  },
+  calcularDijkstra: async (params) => {
+    return await api.post('/red/dijkstra/calcular', params);
   }
 };
 

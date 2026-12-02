@@ -2,6 +2,7 @@ from fastapi import APIRouter, HTTPException, status
 from pydantic import BaseModel
 from typing import Optional, List
 from datetime import date
+import uuid
 from db import database as db
 
 router = APIRouter(prefix="/evaluaciones", tags=["Evaluaciones Técnicas"])
@@ -31,6 +32,7 @@ def get_evaluaciones():
         evaluaciones = db.query_all("""
             SELECT 
                 e.IDEvaluacion,
+                e.UUID,
                 e.Fecha,
                 e.Diagnostico,
                 e.CostoEstimado,
@@ -53,7 +55,7 @@ def get_evaluaciones():
         evidencias = []
         if ev_ids:
             evidencias = db.query_all(f"""
-                SELECT IDEvidencia, IDEvaluacion, RutaURL_S3, Tipo
+                SELECT IDEvidencia, UUID, IDEvaluacion, RutaURL_S3, Tipo
                 FROM Evidencia
                 WHERE IDEvaluacion IN ({','.join(ev_ids)})
             """)
@@ -69,7 +71,7 @@ def get_evaluaciones():
         raise HTTPException(status_code=500, detail={"success": False, "message": str(e)})
 
 @router.get("/{id}")
-def get_evaluacion_by_id(id: int):
+def get_evaluacion_by_id(id: str):
     try:
         evaluacion = db.query_one("""
             SELECT 
@@ -84,13 +86,14 @@ def get_evaluacion_by_id(id: int):
             LEFT JOIN Dispositivo d ON e.IDDispositivo = d.IDDispositivo
             LEFT JOIN Categoria c ON d.IDCategoria = c.IDCategoria
             LEFT JOIN Marca m ON d.IDMarca = m.IDMarca
-            WHERE e.IDEvaluacion = ?
-        """, (id,))
+            WHERE e.IDEvaluacion = ? OR e.UUID = ?
+        """, (int(id) if id.isdigit() else -1, id))
 
         if not evaluacion:
             raise HTTPException(status_code=404, detail={"success": False, "message": "Evaluación técnica no encontrada"})
 
-        evidencias = db.query_all("SELECT * FROM Evidencia WHERE IDEvaluacion = ?", (id,))
+        real_id = evaluacion["IDEvaluacion"]
+        evidencias = db.query_all("SELECT * FROM Evidencia WHERE IDEvaluacion = ?", (real_id,))
         evaluacion["evidencias"] = evidencias
 
         return {"success": True, "data": evaluacion}
@@ -107,23 +110,25 @@ def create_evaluacion(item: EvaluacionCreate):
             raise HTTPException(status_code=400, detail={"success": False, "message": "El diagnóstico técnico es obligatorio"})
 
         fecha_val = item.Fecha or date.today().isoformat()
+        eval_uuid = str(uuid.uuid4())
         new_eval_id = db.execute(
             """
-            INSERT INTO EvaluacionTecnica (IDUsuario, IDDispositivo, Fecha, Diagnostico, CostoEstimado)
-            VALUES (?, ?, ?, ?, ?)
+            INSERT INTO EvaluacionTecnica (UUID, IDUsuario, IDDispositivo, Fecha, Diagnostico, CostoEstimado)
+            VALUES (?, ?, ?, ?, ?, ?)
             """,
-            (item.IDUsuario or 3, item.IDDispositivo, fecha_val, item.Diagnostico.strip(), float(item.CostoEstimado or 0.0))
+            (eval_uuid, item.IDUsuario or 3, item.IDDispositivo, fecha_val, item.Diagnostico.strip(), float(item.CostoEstimado or 0.0))
         )
 
         if item.Evidencias:
             for ev in item.Evidencias:
                 if ev.RutaURL_S3 and ev.RutaURL_S3.strip():
+                    ev_uuid = str(uuid.uuid4())
                     db.execute(
                         """
-                        INSERT INTO Evidencia (IDEvaluacion, RutaURL_S3, Tipo)
-                        VALUES (?, ?, ?)
+                        INSERT INTO Evidencia (UUID, IDEvaluacion, RutaURL_S3, Tipo)
+                        VALUES (?, ?, ?, ?)
                         """,
-                        (new_eval_id, ev.RutaURL_S3.strip(), ev.Tipo or "Fotografía de Diagnóstico")
+                        (ev_uuid, new_eval_id, ev.RutaURL_S3.strip(), ev.Tipo or "Fotografía de Diagnóstico")
                     )
 
         if item.IDDispositivo:
