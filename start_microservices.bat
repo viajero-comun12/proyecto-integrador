@@ -1,24 +1,31 @@
 @echo off
-title EcoRAEE Cloud - Ecosistema de Microservicios (FastAPI)
-echo ========================================================
-echo     INICIANDO ECOSISTEMA DE MICROSERVICIOS ECORAEE
-echo ========================================================
+title EcoRAEE Cloud - Microservicios Políglotas (Docker Compose)
+echo ========================================================================
+echo   INICIANDO ARQUITECTURA DE MICROSERVICIOS POLIGLOTAS (DOCKER COMPOSE)
+echo ========================================================================
 echo.
-echo Arrancando 4 microservicios en segundo plano:
-echo  1. Trazabilidad & RAEE   -> Puerto 5001
-echo  2. Logistica & Rutas     -> Puerto 5002
-echo  3. Evidencias S3 & SNS   -> Puerto 5003
-echo  4. Auditoria & Analytics -> Puerto 5004
-echo.
-echo  5. API Gateway Unificado -> Puerto 5000
+echo  Contenedores:
+echo   1. api-gateway        (NGINX Alpine)       -^> Puerto 5000
+echo   2. ms-core-python     (Python 3.11 FastAPI)-^> Puerto 5001
+echo   3. ms-dijkstra-go     (Go 1.22 Golang)     -^> Puerto 5002
+echo   4. ms-centros-node    (Node.js 20 Express) -^> Puerto 5003
+echo   5. ms-auditoria-java  (Java 17 HttpServer) -^> Puerto 5004
+echo   6. redis-cache        (ElastiCache Redis)  -^> Puerto 6379
 echo.
 
-start "EcoRAEE API Gateway (Puerto 5000)" cmd /k "python backend/run.py"
-start "EcoRAEE Microservicios Orchestrator" cmd /k "python backend/microservices/run_microservices.py"
+docker compose up --build -d
+if %errorlevel% neq 0 (
+    echo.
+    echo [ERROR] Verifica que Docker Desktop este abierto y en ejecucion.
+    pause
+    exit /b 1
+)
 
-echo ========================================================
-echo  Todos los servicios y Gateway estan ejecutandose!
-echo  Gateway API:      http://localhost:5000/api/microservices
-echo  Swagger UI Docs:  http://localhost:5000/docs
-echo ========================================================
+echo.
+docker compose ps
+echo.
+echo ========================================================================
+echo  Plataforma lista en: http://localhost:5000/api/health/diagnostics
+echo  Para ejecutar pruebas: .\test-microservices.ps1
+echo ========================================================================
 pause

@@ -1,10 +1,10 @@
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import Modal from '../moleculas/Modal';
 import Input from '../atomos/Input';
 import Select from '../atomos/Select';
 import Button from '../atomos/Button';
 import Alert from '../atomos/Alert';
-import { Plus, Trash2, Image, FileText, UploadCloud, CheckCircle } from 'lucide-react';
+import { Plus, Trash2, UploadCloud, CheckCircle, AlertTriangle } from 'lucide-react';
 import evaluacionService from '../../services/evaluacionService';
 
 export function EvaluacionFormModal({
@@ -16,27 +16,40 @@ export function EvaluacionFormModal({
 }) {
   const fileInputRef = useRef(null);
   const [uploadingFile, setUploadingFile] = useState(false);
-  const [uploadSuccess, setUploadSuccess] = useState(null);
+  const [uploadFeedback, setUploadFeedback] = useState(null);
 
   const [formData, setFormData] = useState({
-    IDDispositivo: dispositivos[0]?.IDDispositivo || '',
+    IDDispositivo: '',
     Diagnostico: '',
     CostoEstimado: '25.00',
     Fecha: new Date().toISOString().split('T')[0],
-    Evidencias: [
-      { RutaURL_S3: 'https://ecoraee-evidencias-bucket.s3.us-east-1.amazonaws.com/evidencias/diagnostico-inicial.jpg', Tipo: 'Fotografía Técnica' }
-    ]
+    Evidencias: []
   });
 
   const [errors, setErrors] = useState({});
   const [serverError, setServerError] = useState(null);
+
+  useEffect(() => {
+    if (isOpen) {
+      setFormData({
+        IDDispositivo: dispositivos[0]?.IDDispositivo || '',
+        Diagnostico: '',
+        CostoEstimado: '25.00',
+        Fecha: new Date().toISOString().split('T')[0],
+        Evidencias: []
+      });
+      setErrors({});
+      setServerError(null);
+      setUploadFeedback(null);
+    }
+  }, [isOpen, dispositivos]);
 
   const addEvidencia = () => {
     setFormData(prev => ({
       ...prev,
       Evidencias: [
         ...prev.Evidencias,
-        { RutaURL_S3: `https://ecoraee-evidencias-bucket.s3.us-east-1.amazonaws.com/evidencias/evidencia-${prev.Evidencias.length + 1}.jpg`, Tipo: 'Fotografía Técnica' }
+        { RutaURL_S3: '', Tipo: 'Fotografía Técnica' }
       ]
     }));
   };
@@ -51,7 +64,7 @@ export function EvaluacionFormModal({
   const updateEvidencia = (index, field, value) => {
     setFormData(prev => {
       const updated = [...prev.Evidencias];
-      updated[index][field] = value;
+      updated[index] = { ...updated[index], [field]: value };
       return { ...prev, Evidencias: updated };
     });
   };
@@ -62,24 +75,36 @@ export function EvaluacionFormModal({
 
     try {
       setUploadingFile(true);
-      setUploadSuccess(null);
+      setUploadFeedback(null);
       const isPdf = file.name.toLowerCase().endsWith('.pdf');
       const tipo = isPdf ? 'Informe PDF de Diagnóstico' : 'Fotografía Técnica';
 
       const res = await evaluacionService.uploadEvidencia(file, tipo);
-      
+
       setFormData(prev => ({
         ...prev,
         Evidencias: [
           ...prev.Evidencias,
-          { RutaURL_S3: res.url, Tipo: tipo }
+          { RutaURL_S3: res.url, Tipo: tipo, storage: res.storage }
         ]
       }));
 
-      setUploadSuccess(`Archivo subido exitosamente a S3: ${file.name}`);
-      setTimeout(() => setUploadSuccess(null), 4000);
+      if (res.storage === 's3') {
+        setUploadFeedback({
+          type: 'success',
+          message: `Subido a Amazon S3 (bucket: ${res.bucket}): ${file.name}`
+        });
+      } else {
+        setUploadFeedback({
+          type: 'warning',
+          message: `Guardado localmente en el servidor (no se subió a S3). Motivo: ${res.warning || 'Verifica IAM Role y AWS_S3_BUCKET_EVIDENCIAS en .env'}`
+        });
+      }
     } catch (err) {
-      alert(`Error al subir a Amazon S3: ${err.message}`);
+      setUploadFeedback({
+        type: 'error',
+        message: `Error al subir archivo: ${err.message}`
+      });
     } finally {
       setUploadingFile(false);
       if (fileInputRef.current) fileInputRef.current.value = '';
@@ -98,7 +123,14 @@ export function EvaluacionFormModal({
     if (!validate()) return;
     try {
       setServerError(null);
-      await onSubmit(formData);
+      const payload = {
+        ...formData,
+        IDDispositivo: formData.IDDispositivo ? Number(formData.IDDispositivo) : null,
+        Evidencias: formData.Evidencias
+          .filter(ev => ev.RutaURL_S3 && ev.RutaURL_S3.trim())
+          .map(ev => ({ RutaURL_S3: ev.RutaURL_S3.trim(), Tipo: ev.Tipo }))
+      };
+      await onSubmit(payload);
       onClose();
     } catch (err) {
       setServerError(err.message || 'Error al guardar la evaluación');
@@ -117,7 +149,7 @@ export function EvaluacionFormModal({
           <Button variant="outline" onClick={onClose} disabled={loading || uploadingFile}>
             Cancelar
           </Button>
-          <Button variant="primary" onClick={handleSubmit} loading={loading}>
+          <Button variant="primary" onClick={handleSubmit} loading={loading} disabled={uploadingFile}>
             Registrar Evaluación
           </Button>
         </>
@@ -126,7 +158,7 @@ export function EvaluacionFormModal({
       <form onSubmit={handleSubmit} className="space-y-4">
         {serverError && <Alert type="error" message={serverError} />}
 
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <Select
             label="Dispositivo RAEE a Evaluar"
             value={formData.IDDispositivo}
@@ -157,7 +189,7 @@ export function EvaluacionFormModal({
             value={formData.Diagnostico}
             onChange={(e) => setFormData({ ...formData, Diagnostico: e.target.value })}
             className={`w-full rounded-lg border bg-white px-3 py-2 text-sm text-slate-900 transition-colors placeholder:text-slate-400
-              ${errors.Diagnostico ? 'border-rose-400 focus:ring-rose-400' : 'border-slate-300 focus:ring-emerald-500'}`}
+              ${errors.Diagnostico ? 'border-rose-400 focus:ring-rose-400' : 'border-slate-300 focus:ring-[#910048]'}`}
           />
           {errors.Diagnostico && <p className="mt-1 text-xs text-rose-500">{errors.Diagnostico}</p>}
         </div>
@@ -171,18 +203,18 @@ export function EvaluacionFormModal({
         />
 
         {/* Sección Evidencias S3 del EER */}
-        <div className="pt-2 border-t border-slate-100">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-2">
+        <div className="pt-3 border-t border-slate-100">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 mb-3">
             <div>
               <p className="text-xs font-bold text-slate-700 uppercase tracking-wider">
                 Evidencias Digitales en Amazon S3
               </p>
               <p className="text-[11px] text-slate-500">
-                Almacenadas en el bucket S3 de evidencias de la arquitectura AWS
+                Sube imágenes o PDFs directamente al bucket S3 de evidencias
               </p>
             </div>
-            
-            <div className="flex items-center gap-2">
+
+            <div className="flex flex-wrap items-center gap-2">
               <input
                 type="file"
                 ref={fileInputRef}
@@ -201,46 +233,69 @@ export function EvaluacionFormModal({
                 Subir Archivo a S3
               </Button>
               <Button type="button" size="sm" variant="outline" icon={Plus} onClick={addEvidencia}>
-                Manual
+                URL Manual
               </Button>
             </div>
           </div>
 
-          {uploadSuccess && (
-            <div className="p-2.5 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs flex items-center gap-2 mb-2">
-              <CheckCircle className="w-4 h-4 text-emerald-600 shrink-0" />
-              <span>{uploadSuccess}</span>
+          {uploadFeedback && (
+            <div
+              className={`p-2.5 rounded-lg border text-xs flex items-start gap-2 mb-3 ${
+                uploadFeedback.type === 'success'
+                  ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                  : uploadFeedback.type === 'warning'
+                  ? 'bg-amber-50 border-amber-200 text-amber-900'
+                  : 'bg-rose-50 border-rose-200 text-rose-900'
+              }`}
+            >
+              {uploadFeedback.type === 'success' ? (
+                <CheckCircle className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+              ) : (
+                <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+              )}
+              <span className="break-words">{uploadFeedback.message}</span>
             </div>
           )}
 
-          <div className="space-y-2">
-            {formData.Evidencias.map((ev, idx) => (
-              <div key={idx} className="flex items-center gap-2 bg-slate-50 p-2.5 rounded-lg border border-slate-200">
-                <Input
-                  placeholder="URL S3: https://<bucket>.s3.amazonaws.com/..."
-                  value={ev.RutaURL_S3}
-                  onChange={(e) => updateEvidencia(idx, 'RutaURL_S3', e.target.value)}
-                  className="text-xs font-mono"
-                />
-                <select
-                  value={ev.Tipo}
-                  onChange={(e) => updateEvidencia(idx, 'Tipo', e.target.value)}
-                  className="rounded-lg border border-slate-300 bg-white px-2 py-2 text-xs text-slate-700 shrink-0"
-                >
-                  <option value="Fotografía Técnica">Fotografía</option>
-                  <option value="Informe PDF de Diagnóstico">Informe PDF</option>
-                  <option value="Certificado Borrado Seguro">Certificado</option>
-                </select>
-                <button
-                  type="button"
-                  onClick={() => removeEvidencia(idx)}
-                  className="p-1.5 text-slate-400 hover:text-rose-600 rounded-lg transition-colors cursor-pointer"
-                >
-                  <Trash2 className="w-4 h-4" />
-                </button>
-              </div>
-            ))}
-          </div>
+          {formData.Evidencias.length === 0 ? (
+            <p className="text-xs text-slate-400 italic bg-slate-50 border border-dashed border-slate-200 rounded-lg p-3 text-center">
+              Aún no hay archivos adjuntos. Presiona &ldquo;Subir Archivo a S3&rdquo; para cargar una foto o PDF.
+            </p>
+          ) : (
+            <div className="space-y-2">
+              {formData.Evidencias.map((ev, idx) => (
+                <div key={idx} className="flex flex-col sm:flex-row sm:items-center gap-2 bg-slate-50 p-2.5 rounded-lg border border-slate-200">
+                  <div className="flex-1 min-w-0">
+                    <Input
+                      placeholder="URL S3: https://<bucket>.s3.amazonaws.com/..."
+                      value={ev.RutaURL_S3}
+                      onChange={(e) => updateEvidencia(idx, 'RutaURL_S3', e.target.value)}
+                      className="text-xs font-mono"
+                    />
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <select
+                      value={ev.Tipo}
+                      onChange={(e) => updateEvidencia(idx, 'Tipo', e.target.value)}
+                      className="flex-1 sm:flex-none rounded-lg border border-slate-300 bg-white px-2 py-2 text-xs text-slate-700"
+                    >
+                      <option value="Fotografía Técnica">Fotografía</option>
+                      <option value="Informe PDF de Diagnóstico">Informe PDF</option>
+                      <option value="Certificado Borrado Seguro">Certificado</option>
+                    </select>
+                    <button
+                      type="button"
+                      onClick={() => removeEvidencia(idx)}
+                      className="p-2 text-slate-400 hover:text-rose-600 rounded-lg transition-colors cursor-pointer"
+                      aria-label="Quitar evidencia"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       </form>
     </Modal>

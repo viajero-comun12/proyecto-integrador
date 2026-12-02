@@ -24,6 +24,9 @@ export const evaluacionService = {
     formData.append('tipo', tipo);
     const res = await api.upload('/evidencias/upload', formData);
     return res.data;
+  },
+  getPresignedUrl: async (keyOrUrl) => {
+    return await api.get('/evidencias/presigned', { key: keyOrUrl });
   }
 };
 

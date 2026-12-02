@@ -1,0 +1,31 @@
+# Credenciales y llaves privadas AWS (NUNCA subir a Git)
+clave/
+*.pem
+*.ppk
+.env
+backend/.env
+frontend/.env.local
+frontend/.env.production
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+venv/
+.venv/
+
+# Node.js / Frontend
+node_modules/
+frontend/node_modules/
+services/ms-centros-node/node_modules/
+
+# Java / Maven
+services/ms-auditoria-java/target/
+
+# Go
+services/ms-dijkstra-go/ms-dijkstra-go
+
+# Logs y archivos temporales
+*.log
+.DS_Store
+Thumbs.db

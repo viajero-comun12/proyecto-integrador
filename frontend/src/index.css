@@ -18,10 +18,11 @@
 }
 
 @layer base {
-  body {
-    @apply bg-slate-50 text-slate-900 font-sans antialiased;
+  html, body {
+    @apply bg-slate-50 text-slate-900 font-sans antialiased overflow-x-hidden;
     margin: 0;
     min-height: 100vh;
+    width: 100%;
   }
 }
 

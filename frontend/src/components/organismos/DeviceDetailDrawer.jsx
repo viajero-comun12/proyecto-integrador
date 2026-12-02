@@ -45,12 +45,12 @@ export function DeviceDetailDrawer({
       <div className="space-y-6">
         {/* Identificador Único Universal (UUID) */}
         {device.UUID && (
-          <div className="p-3 rounded-xl bg-slate-900 text-white flex items-center justify-between text-xs">
-            <div className="flex items-center gap-2">
-              <span className="px-2 py-0.5 rounded bg-emerald-400 text-slate-950 font-extrabold text-[10px]">UUID v4</span>
-              <span className="font-mono text-emerald-300 font-bold select-all">{device.UUID}</span>
+          <div className="p-3 rounded-xl bg-slate-900 text-white flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 text-xs">
+            <div className="flex flex-wrap items-center gap-2 min-w-0">
+              <span className="px-2 py-0.5 rounded bg-[#EAAA00] text-slate-950 font-extrabold text-[10px] shrink-0">UUID v4</span>
+              <span className="font-mono text-[#EAAA00] font-bold select-all break-all">{device.UUID}</span>
             </div>
-            <span className="text-[10px] text-slate-400 hidden sm:inline">Identificador Criptográfico de Trazabilidad</span>
+            <span className="text-[10px] text-slate-400 hidden sm:inline shrink-0">Identificador Criptográfico de Trazabilidad</span>
           </div>
         )}
 
@@ -127,19 +127,22 @@ export function DeviceDetailDrawer({
           </div>
 
           {/* Formulario rápido para avanzar estado */}
-          <form onSubmit={handleAddEstadoSubmit} className="mt-4 flex items-center gap-2">
-            <Input
-              placeholder="Registrar nuevo evento en la trazabilidad (ej. En Transporte a Planta BEF)..."
-              value={nuevoEstado}
-              onChange={(e) => setNuevoEstado(e.target.value)}
-              className="text-xs"
-            />
+          <form onSubmit={handleAddEstadoSubmit} className="mt-4 flex flex-col sm:flex-row sm:items-center gap-2">
+            <div className="flex-1 min-w-0">
+              <Input
+                placeholder="Registrar nuevo evento en la trazabilidad (ej. En Transporte a Planta BEF)..."
+                value={nuevoEstado}
+                onChange={(e) => setNuevoEstado(e.target.value)}
+                className="text-xs"
+              />
+            </div>
             <Button
               type="submit"
               variant="secondary"
               size="sm"
               icon={PlusCircle}
               loading={submittingEstado}
+              className="w-full sm:w-auto justify-center shrink-0"
             >
               Añadir Evento
             </Button>

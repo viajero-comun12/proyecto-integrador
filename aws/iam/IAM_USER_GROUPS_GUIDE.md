@@ -33,13 +33,15 @@ Para cumplir con la **Parte 5 (Seguridad y administración de AWS)** y el **Prin
 
 Cree los siguientes usuarios y asígnelos a sus grupos respectivos para evidenciar la organización de identidades del equipo:
 
-1. **`carlos.mendoza`** (Líder / Arquitectura Cloud):
+1. **`Leonardo Agila`** (Líder / Arquitectura Cloud):
    - Grupo: `EcoRAEE-Administradores`
    - Acceso: Consola de AWS + MFA habilitado.
-2. **`valeria.torres`** (Ingeniera DevOps / Backend):
+
+2. **`Maria Chango`** (Ingeniera DevOps / Backend):
    - Grupo: `EcoRAEE-DevOps-Cloud`
    - Responsable de EC2, RDS y SNS.
-3. **`martin.paredes`** (Auditor de Calidad y Cumplimiento):
+
+3. **`Gustavo Zarate`** (Auditor de Calidad y Cumplimiento):
    - Grupo: `EcoRAEE-Auditores-Seguridad`
    - Responsable de verificar CloudTrail, logs de auditoría y políticas de menor privilegio.
 

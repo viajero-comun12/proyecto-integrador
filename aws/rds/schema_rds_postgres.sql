@@ -100,7 +100,9 @@ CREATE TABLE IF NOT EXISTS Arista (
     IDEscenario INT NOT NULL REFERENCES EscenarioRed(IDEscenario) ON DELETE CASCADE,
     IDNodo INT NOT NULL REFERENCES Nodo(IDNodo),
     IDNodoDestino INT REFERENCES Nodo(IDNodo),
-    CapacidadFlujo NUMERIC(12, 2) NOT NULL DEFAULT 0.0
+    CapacidadFlujo NUMERIC(12, 2) NOT NULL DEFAULT 0.0,
+    DistanciaKM NUMERIC(12, 2) DEFAULT 15.0,
+    CostoUnitario NUMERIC(12, 2) DEFAULT 2.5
 );
 
 -- 13. ResultadoFlujo
@@ -150,6 +152,7 @@ CREATE TABLE IF NOT EXISTS Tratamiento (
 -- 19. Dispositivo
 CREATE TABLE IF NOT EXISTS Dispositivo (
     IDDispositivo SERIAL PRIMARY KEY,
+    UUID VARCHAR(64),
     NumeroSerie VARCHAR(100) NOT NULL UNIQUE,
     Clasificacion VARCHAR(100) NOT NULL,
     IDCategoria INT NOT NULL REFERENCES Categoria(IDCategoria),
@@ -174,6 +177,7 @@ CREATE TABLE IF NOT EXISTS Estado (
 -- 21. Solicitud
 CREATE TABLE IF NOT EXISTS Solicitud (
     IDSolicitud SERIAL PRIMARY KEY,
+    UUID VARCHAR(64),
     IDUsuario INT NOT NULL REFERENCES Usuario(IDUsuario),
     IDCentro INT NOT NULL REFERENCES Centro(IDCentro),
     FechaCreacion TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
@@ -183,6 +187,7 @@ CREATE TABLE IF NOT EXISTS Solicitud (
 -- 22. Movimiento
 CREATE TABLE IF NOT EXISTS Movimiento (
     IDMovimiento SERIAL PRIMARY KEY,
+    UUID VARCHAR(64),
     IDSolicitud INT NOT NULL REFERENCES Solicitud(IDSolicitud) ON DELETE CASCADE,
     Fecha TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     Tipo VARCHAR(50) NOT NULL
@@ -209,6 +214,7 @@ CREATE TABLE IF NOT EXISTS Recepcion (
 -- 25. EvaluacionTecnica
 CREATE TABLE IF NOT EXISTS EvaluacionTecnica (
     IDEvaluacion SERIAL PRIMARY KEY,
+    UUID VARCHAR(64),
     IDUsuario INT NOT NULL REFERENCES Usuario(IDUsuario),
     IDDispositivo INT REFERENCES Dispositivo(IDDispositivo) ON DELETE SET NULL,
     Fecha DATE NOT NULL DEFAULT CURRENT_DATE,
@@ -219,6 +225,7 @@ CREATE TABLE IF NOT EXISTS EvaluacionTecnica (
 -- 26. Evidencia
 CREATE TABLE IF NOT EXISTS Evidencia (
     IDEvidencia SERIAL PRIMARY KEY,
+    UUID VARCHAR(64),
     IDEvaluacion INT NOT NULL REFERENCES EvaluacionTecnica(IDEvaluacion) ON DELETE CASCADE,
     RutaURL_S3 VARCHAR(500) NOT NULL,
     Tipo VARCHAR(50) NOT NULL

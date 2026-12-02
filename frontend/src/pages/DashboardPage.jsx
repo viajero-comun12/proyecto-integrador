@@ -46,35 +46,36 @@ export function DashboardPage({ onNavigate }) {
   return (
     <div className="space-y-6">
       {/* Header Banner UIDE & EcoRAEE */}
-      <div className="relative overflow-hidden flex flex-col md:flex-row md:items-center justify-between gap-4 bg-[#910048] rounded-2xl p-6 md:p-8 text-white shadow-md border-b-4 border-[#EAAA00]">
-        <div className="relative z-10">
-          <div className="flex items-center gap-2 mb-2">
-            <span className="px-3 py-1 rounded-full text-[11px] font-black bg-[#EAAA00] text-slate-950 uppercase tracking-wider shadow-xs">
+      <div className="relative overflow-hidden flex flex-col md:flex-row md:items-center justify-between gap-4 bg-[#910048] rounded-2xl p-5 sm:p-6 md:p-8 text-white shadow-md border-b-4 border-[#EAAA00]">
+        <div className="relative z-10 min-w-0">
+          <div className="flex flex-wrap items-center gap-2 mb-2">
+            <span className="px-2.5 py-1 rounded-full text-[10px] sm:text-[11px] font-black bg-[#EAAA00] text-slate-950 uppercase tracking-wider shadow-xs">
               UIDE · Powered by ASU®
             </span>
             <span className="text-[#EAAA00] font-semibold text-xs">
-              EcoRAEE Cloud v2.0
+              EcoRAEE Cloud v2.1
             </span>
           </div>
-          <h1 className="text-2xl md:text-3xl font-black tracking-tight text-white">
+          <h1 className="text-xl sm:text-2xl md:text-3xl font-black tracking-tight text-white leading-tight">
             Panel de Control y Trazabilidad RAEE
           </h1>
-          <p className="text-sm text-slate-200 mt-1 max-w-2xl font-normal">
+          <p className="text-xs sm:text-sm text-slate-200 mt-1 max-w-2xl font-normal">
             Gestión de Residuos de Aparatos Eléctricos y Electrónicos, optimización de red con Dijkstra y custodia ambiental bajo lineamientos institucionales.
           </p>
         </div>
 
-        <div className="flex items-center gap-2.5 relative z-10">
+        <div className="flex flex-wrap items-center gap-2.5 relative z-10 shrink-0">
           <Button
             variant="gold"
             icon={Plus}
+            className="flex-1 sm:flex-none justify-center"
             onClick={() => onNavigate('dispositivos')}
           >
             Registrar RAEE
           </Button>
           <Button
             variant="outline"
-            className="bg-white/10 text-white border-white/30 hover:bg-white/20 hover:text-white"
+            className="flex-1 sm:flex-none justify-center bg-white/10 text-white border-white/30 hover:bg-white/20 hover:text-white"
             onClick={() => onNavigate('solicitudes')}
           >
             Nueva Solicitud
@@ -83,7 +84,7 @@ export function DashboardPage({ onNavigate }) {
       </div>
 
       {/* KPI Cards Grid con Colores Institucionales UIDE */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-4">
+      <div className="grid grid-cols-2 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-3 sm:gap-4">
         <StatCard
           title="Dispositivos RAEE"
           value={kpis.totalDispositivos}

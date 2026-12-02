@@ -3,30 +3,70 @@ import sqlite3
 from typing import Any, List, Optional, Dict
 from urllib.parse import urlparse
 
-DB_PATH = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "ecoraee.db"))
+BACKEND_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+DB_PATH = os.getenv("SQLITE_PATH", os.path.join(BACKEND_ROOT, "ecoraee.db"))
 SCHEMA_PATH = os.path.abspath(os.path.join(os.path.dirname(__file__), "schema.sql"))
 SEEDS_PATH = os.path.abspath(os.path.join(os.path.dirname(__file__), "seeds.sql"))
 
-DATABASE_URL = os.getenv("DATABASE_URL", "")
+
+def _load_env_file():
+    """Carga variables desde .env si existe y no están definidas en el entorno."""
+    env_candidates = [
+        os.path.join(BACKEND_ROOT, ".env"),
+        "/opt/ecoraee-backend/.env",
+    ]
+    for env_path in env_candidates:
+        if os.path.isfile(env_path):
+            try:
+                with open(env_path, "r", encoding="utf-8") as f:
+                    for raw_line in f:
+                        line = raw_line.strip()
+                        if not line or line.startswith("#") or "=" not in line:
+                            continue
+                        key, val = line.split("=", 1)
+                        key = key.strip()
+                        val = val.strip().strip('"').strip("'")
+                        if key and key not in os.environ:
+                            os.environ[key] = val
+            except Exception as e:
+                print(f"⚠️ No se pudo leer {env_path}: {e}")
+
+
+_load_env_file()
+
+
+def get_clean_env(name: str, default: str = "") -> str:
+    val = os.getenv(name, default)
+    if val is None:
+        return default
+    return val.strip().strip('"').strip("'")
+
+
+def get_database_url() -> str:
+    return get_clean_env("DATABASE_URL", "")
+
 
 def get_db_type() -> str:
-    if DATABASE_URL.startswith("postgres://") or DATABASE_URL.startswith("postgresql://"):
+    db_url = get_database_url()
+    if db_url.startswith("postgres://") or db_url.startswith("postgresql://"):
         return "postgres"
-    elif DATABASE_URL.startswith("mysql://"):
+    elif db_url.startswith("mysql://"):
         return "mysql"
     return "sqlite"
 
+
 def get_connection():
     db_type = get_db_type()
+    db_url = get_database_url()
     if db_type == "postgres":
         import psycopg2
         import psycopg2.extras
-        conn = psycopg2.connect(DATABASE_URL)
+        conn = psycopg2.connect(db_url)
         return conn
     elif db_type == "mysql":
         import pymysql
         import pymysql.cursors
-        url = urlparse(DATABASE_URL)
+        url = urlparse(db_url)
         conn = pymysql.connect(
             host=url.hostname,
             port=url.port or 3306,
@@ -34,6 +74,7 @@ def get_connection():
             password=url.password,
             database=url.path.lstrip("/"),
             cursorclass=pymysql.cursors.DictCursor,
+            connect_timeout=5,
             autocommit=False
         )
         return conn
@@ -215,5 +256,61 @@ def log_audit(user_id: Optional[int], table: str, action: str, detail: Optional[
             VALUES (?, ?, ?, datetime('now', 'localtime'), ?)
         """
         execute(sql, (user_id or 1, table, action, detail or ""))
+        # Invalidar caché en ElastiCache/Redis tras cualquier cambio en BD
+        try:
+            from services.cache_service import cache_invalidate
+            cache_invalidate("dashboard:stats", "catalogos:all")
+        except Exception:
+            pass
     except Exception as e:
         print(f"Error registrando auditoría: {e}")
+
+
+def get_db_diagnostics() -> Dict[str, Any]:
+    """Ejecuta una consulta en vivo a la BD activa para verificar RDS vs SQLite y conteos reales."""
+    db_type = get_db_type()
+    db_url = get_database_url()
+    host = "local (ecoraee.db)"
+    database_name = "ecoraee.db"
+
+    if db_type in ("mysql", "postgres") and db_url:
+        parsed = urlparse(db_url)
+        host = f"{parsed.hostname}:{parsed.port or (3306 if db_type == 'mysql' else 5432)}"
+        database_name = parsed.path.lstrip("/")
+
+    result: Dict[str, Any] = {
+        "engine": db_type,
+        "is_rds": db_type in ("mysql", "postgres"),
+        "host": host,
+        "database_name": database_name,
+        "connected": False,
+        "counts": {},
+        "last_audit": None,
+        "error": None,
+    }
+
+    try:
+        counts = {}
+        for tbl in ("Dispositivo", "Solicitud", "EvaluacionTecnica", "Evidencia", "Alerta", "Auditoria"):
+            row = query_one(f"SELECT COUNT(*) as total FROM {tbl}")
+            counts[tbl] = int(row["total"]) if row and row.get("total") is not None else 0
+
+        last_audit = query_one(
+            """
+            SELECT IDAuditoria, TablaAfectada, AccionRealizada, FechaHora, Detalle
+            FROM Auditoria
+            ORDER BY IDAuditoria DESC
+            LIMIT 1
+            """
+        )
+        if last_audit and last_audit.get("FechaHora") is not None:
+            last_audit["FechaHora"] = str(last_audit["FechaHora"])
+
+        result["connected"] = True
+        result["counts"] = counts
+        result["last_audit"] = last_audit
+    except Exception as e:
+        result["connected"] = False
+        result["error"] = str(e)
+
+    return result

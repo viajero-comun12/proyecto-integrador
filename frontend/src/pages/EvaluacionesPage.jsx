@@ -1,11 +1,12 @@
 import React, { useState, useEffect } from 'react';
 import evaluacionService from '../services/evaluacionService';
 import dispositivoService from '../services/dispositivoService';
+import { getBaseUrl } from '../services/api';
 import Card from '../components/atomos/Card';
 import Button from '../components/atomos/Button';
 import EvaluacionFormModal from '../components/organismos/EvaluacionFormModal';
 import ConfirmDialog from '../components/moleculas/ConfirmDialog';
-import { ClipboardCheck, Plus, ExternalLink, Image, FileText, Trash2, DollarSign } from 'lucide-react';
+import { ClipboardCheck, Plus, ExternalLink, Image, FileText, Trash2 } from 'lucide-react';
 
 export function EvaluacionesPage() {
   const [evaluaciones, setEvaluaciones] = useState([]);
@@ -61,16 +62,39 @@ export function EvaluacionesPage() {
     }
   };
 
+  const handleOpenEvidencia = async (rutaUrl) => {
+    if (!rutaUrl) return;
+    // Si es un respaldo local /uploads/... abrir contra el host del backend
+    if (rutaUrl.startsWith('/uploads/')) {
+      const apiOrigin = getBaseUrl().replace(/\/api\/?$/, '');
+      window.open(`${apiOrigin}${rutaUrl}`, '_blank', 'noopener,noreferrer');
+      return;
+    }
+    // Si es una URL de S3, intentar obtener URL pre-firmada temporal (funciona incluso con bucket privado)
+    if (rutaUrl.includes('.s3.') || rutaUrl.includes('amazonaws.com')) {
+      try {
+        const res = await evaluacionService.getPresignedUrl(rutaUrl);
+        if (res?.success && res?.url) {
+          window.open(res.url, '_blank', 'noopener,noreferrer');
+          return;
+        }
+      } catch {
+        // Fallback a abrir la URL directa
+      }
+    }
+    window.open(rutaUrl, '_blank', 'noopener,noreferrer');
+  };
+
   return (
     <div className="space-y-6">
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-extrabold text-slate-900 tracking-tight flex items-center gap-2">
-            <ClipboardCheck className="w-7 h-7 text-indigo-600" />
+          <h1 className="text-xl sm:text-2xl font-extrabold text-slate-900 tracking-tight flex items-center gap-2">
+            <ClipboardCheck className="w-6 h-6 sm:w-7 sm:h-7 text-[#910048] shrink-0" />
             Evaluaciones Técnicas y Evidencias S3
           </h1>
-          <p className="text-sm text-slate-500 mt-1">
+          <p className="text-xs sm:text-sm text-slate-500 mt-1">
             Diagnóstico de viabilidad técnica, estimación de costos y registro de evidencias fotográficas/documentales.
           </p>
         </div>
@@ -78,6 +102,7 @@ export function EvaluacionesPage() {
         <Button
           variant="primary"
           icon={Plus}
+          className="w-full sm:w-auto justify-center"
           onClick={() => setIsFormOpen(true)}
         >
           Nueva Evaluación Técnica
@@ -139,19 +164,31 @@ export function EvaluacionesPage() {
                       {ev.evidencias.map((evi) => (
                         <div
                           key={evi.IDEvidencia}
-                          className="flex items-center justify-between p-2 rounded-lg bg-white border border-slate-200 hover:border-blue-300 transition-colors"
+                          className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 p-2.5 rounded-lg bg-white border border-slate-200 hover:border-[#002d72]/40 transition-colors"
                         >
-                          <div className="flex items-center gap-2 truncate">
+                          <div className="flex items-center gap-2 min-w-0">
                             {evi.Tipo?.includes('PDF') ? (
                               <FileText className="w-4 h-4 text-rose-500 shrink-0" />
                             ) : (
-                              <Image className="w-4 h-4 text-blue-500 shrink-0" />
+                              <Image className="w-4 h-4 text-[#002d72] shrink-0" />
                             )}
-                            <span className="font-mono text-[11px] text-slate-700 truncate">{evi.RutaURL_S3}</span>
+                            <span className="font-mono text-[11px] text-slate-700 truncate" title={evi.RutaURL_S3}>
+                              {evi.RutaURL_S3}
+                            </span>
                           </div>
-                          <span className="text-[10px] px-2 py-0.5 rounded-md bg-slate-100 text-slate-600 font-semibold shrink-0">
-                            {evi.Tipo}
-                          </span>
+                          <div className="flex items-center justify-between sm:justify-end gap-2 shrink-0">
+                            <span className="text-[10px] px-2 py-0.5 rounded-md bg-slate-100 text-slate-600 font-semibold">
+                              {evi.Tipo}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => handleOpenEvidencia(evi.RutaURL_S3)}
+                              className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-[#eff6ff] hover:bg-[#dbeafe] text-[#002d72] font-bold text-[10px] transition-colors cursor-pointer"
+                            >
+                              <ExternalLink className="w-3 h-3" />
+                              Ver
+                            </button>
+                          </div>
                         </div>
                       ))}
                     </div>

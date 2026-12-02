@@ -121,13 +121,18 @@ def create_alerta(item: AlertaCreate):
 
         db.log_audit(1, "Alerta", "INSERT", f"Alerta generada: {item.Nombre} ({item.Tipo})")
 
-        publish_raee_event(
-            subject=f"⚠️ ALERTA AMBIENTAL RAEE: {item.Nombre}",
+        sns_result = publish_raee_event(
+            subject=f"ALERTA AMBIENTAL RAEE: {item.Nombre}",
             message=f"Se ha disparado una alerta de tipo '{item.Tipo}': {item.Nombre}. Requiere revisión en almacén.",
             event_type="ALERTA_GENERADA",
             metadata={"IDAlerta": new_id, "Tipo": item.Tipo}
         )
-        return {"success": True, "message": "Alerta registrada", "IDAlerta": new_id}
+        return {
+            "success": True,
+            "message": "Alerta registrada en base de datos",
+            "IDAlerta": new_id,
+            "sns": sns_result
+        }
     except HTTPException:
         raise
     except Exception as e:

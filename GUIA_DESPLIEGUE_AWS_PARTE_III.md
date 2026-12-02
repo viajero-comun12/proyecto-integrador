@@ -133,6 +133,8 @@ Esta guía detalla los pasos exactos para desplegar la solución completa de **E
      python aws/rds/migrate_to_rds.py --url postgresql://postgres:TuPassword@ecoraee-db.cxxxx.us-east-1.rds.amazonaws.com:5432/ecoraee
      ```
    - El script poblará automáticamente las **29 tablas** respetando la integridad referencial.
+
+   
 7. Configure la variable `DATABASE_URL` en el archivo `/opt/ecoraee-backend/.env` de su servidor EC2 y reinicie el servicio:
    ```bash
    sudo systemctl restart ecoraee.service

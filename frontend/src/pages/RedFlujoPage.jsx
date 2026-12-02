@@ -13,6 +13,7 @@ export function RedFlujoPage() {
   const [escenarios, setEscenarios] = useState([]);
   const [nodos, setNodos] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [serviceError, setServiceError] = useState(null);
   const [simulatingId, setSimulatingId] = useState(null);
 
   // Modal nuevo escenario
@@ -30,6 +31,7 @@ export function RedFlujoPage() {
   const loadData = async () => {
     try {
       setLoading(true);
+      setServiceError(null);
       const [escRes, nodRes] = await Promise.all([
         redService.getEscenarios(),
         redService.getNodos()
@@ -42,6 +44,9 @@ export function RedFlujoPage() {
       }
     } catch (err) {
       console.error('Error cargando red de flujo:', err);
+      setServiceError(err.message || 'El microservicio de Red y Dijkstra (Go 1.22) no está disponible temporalmente.');
+      setEscenarios([]);
+      setNodos([]);
     } finally {
       setLoading(false);
     }
@@ -103,11 +108,11 @@ export function RedFlujoPage() {
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-extrabold text-slate-900 tracking-tight flex items-center gap-2">
-            <Network className="w-7 h-7 text-purple-600" />
+          <h1 className="text-xl sm:text-2xl font-extrabold text-slate-900 tracking-tight flex items-center gap-2">
+            <Network className="w-6 h-6 sm:w-7 sm:h-7 text-[#910048] shrink-0" />
             Red Logística y Simulación de Flujo RAEE
           </h1>
-          <p className="text-sm text-slate-500 mt-1">
+          <p className="text-xs sm:text-sm text-slate-500 mt-1">
             Optimización de rutas de transporte: cálculo de Flujo Máximo y Costo Mínimo Total entre centros y plantas.
           </p>
         </div>
@@ -115,11 +120,25 @@ export function RedFlujoPage() {
         <Button
           variant="primary"
           icon={Plus}
+          className="w-full sm:w-auto justify-center"
           onClick={() => setIsModalOpen(true)}
         >
           Nuevo Escenario de Red
         </Button>
       </div>
+
+      {/* Aislamiento de fallos si el microservicio Go está caído */}
+      {serviceError && (
+        <div className="p-4 rounded-xl bg-amber-50 border-2 border-amber-300 text-amber-950 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
+          <div>
+            <p className="font-extrabold text-sm">Aislamiento de Fallos Activo — Microservicio Go (Red y Dijkstra) Detenido</p>
+            <p className="mt-1 opacity-90">{serviceError}</p>
+          </div>
+          <Button variant="primary" size="sm" onClick={loadData}>
+            Reintentar conexión
+          </Button>
+        </div>
+      )}
 
       {/* Nodos de la Red (EER: Nodo) */}
       <Card
@@ -237,13 +256,13 @@ export function RedFlujoPage() {
           {dijkstraResult && dijkstraResult.success && (
             <div className="space-y-4 animate-in fade-in duration-300">
               {/* Diagrama de Ruta Protegida: ÚNICAMENTE Origen y Destino */}
-              <div className="p-5 rounded-2xl bg-white border-2 border-[#910048]/30 shadow-sm">
-                <div className="flex items-center justify-between mb-4 pb-3 border-b border-slate-200/60">
+              <div className="p-4 sm:p-5 rounded-2xl bg-white border-2 border-[#910048]/30 shadow-sm">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-4 pb-3 border-b border-slate-200/60">
                   <span className="flex items-center gap-2 text-xs font-extrabold uppercase tracking-wider text-[#910048]">
-                    <Shield className="w-4 h-4 text-[#910048]" />
+                    <Shield className="w-4 h-4 text-[#910048] shrink-0" />
                     Vista Segura de Ruta Logística (Confidencialidad de Tránsito UIDE)
                   </span>
-                  <span className="text-[11px] font-mono font-bold bg-white px-2.5 py-1 rounded-full text-[#002d72] border border-[#002d72]/20">
+                  <span className="text-[11px] font-mono font-bold bg-white px-2.5 py-1 rounded-full text-[#002d72] border border-[#002d72]/20 self-start sm:self-auto">
                     Algoritmo: Dijkstra ({dijkstraResult.criterio === 'costo' ? 'Costo Mínimo' : 'Distancia Mínima'})
                   </span>
                 </div>

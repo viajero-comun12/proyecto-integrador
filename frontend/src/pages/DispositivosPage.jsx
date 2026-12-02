@@ -192,11 +192,11 @@ export function DispositivosPage() {
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-extrabold text-slate-900 tracking-tight flex items-center gap-2">
-            <Cpu className="w-7 h-7 text-emerald-600" />
+          <h1 className="text-xl sm:text-2xl font-extrabold text-slate-900 tracking-tight flex items-center gap-2">
+            <Cpu className="w-6 h-6 sm:w-7 sm:h-7 text-[#910048] shrink-0" />
             Gestión de Dispositivos RAEE
           </h1>
-          <p className="text-sm text-slate-500 mt-1">
+          <p className="text-xs sm:text-sm text-slate-500 mt-1">
             Registro, clasificación y trazabilidad histórica de residuos electrónicos según el modelo EER.
           </p>
         </div>
@@ -204,6 +204,7 @@ export function DispositivosPage() {
         <Button
           variant="primary"
           icon={Plus}
+          className="w-full sm:w-auto justify-center"
           onClick={() => {
             setSelectedDevice(null);
             setIsFormOpen(true);
@@ -214,7 +215,7 @@ export function DispositivosPage() {
       </div>
 
       {/* Filter and Search Bar */}
-      <Card bodyClassName="p-4">
+      <Card bodyClassName="p-3.5 sm:p-4">
         <div className="flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3">
           <SearchBar
             value={search}
@@ -223,11 +224,11 @@ export function DispositivosPage() {
             placeholder="Buscar por serie o clasificación..."
           />
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="grid grid-cols-1 sm:grid-cols-3 md:flex md:flex-wrap items-center gap-2">
             <select
               value={filterCategoria}
               onChange={(e) => setFilterCategoria(e.target.value)}
-              className="rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs text-slate-700"
+              className="w-full md:w-auto rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs text-slate-700"
             >
               <option value="">Todas las Categorías</option>
               {(catalogos.categorias || []).map(c => (
@@ -238,7 +239,7 @@ export function DispositivosPage() {
             <select
               value={filterCondicion}
               onChange={(e) => setFilterCondicion(e.target.value)}
-              className="rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs text-slate-700"
+              className="w-full md:w-auto rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs text-slate-700"
             >
               <option value="">Todas las Condiciones</option>
               {(catalogos.condiciones || []).map(c => (
@@ -249,7 +250,7 @@ export function DispositivosPage() {
             <select
               value={filterCentro}
               onChange={(e) => setFilterCentro(e.target.value)}
-              className="rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs text-slate-700"
+              className="w-full md:w-auto rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs text-slate-700"
             >
               <option value="">Todos los Centros</option>
               {(catalogos.centros || []).map(ct => (

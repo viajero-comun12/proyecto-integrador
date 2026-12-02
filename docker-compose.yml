@@ -1,0 +1,119 @@
+services:
+  # =========================================================================
+  # API GATEWAY RESILIENTE (NGINX :5000)
+  # Punto único de entrada para el Frontend S3/Local con aislamiento de fallos
+  # =========================================================================
+  api-gateway:
+    build:
+      context: ./services/api-gateway
+      dockerfile: Dockerfile
+    container_name: ecoraee-api-gateway
+    restart: unless-stopped
+    ports:
+      - "5000:5000"
+    networks:
+      - ecoraee-net
+
+  # =========================================================================
+  # 1. MICROSERVICIO CORE RAEE, S3 Y SNS (Python 3.11 / FastAPI :5001)
+  # =========================================================================
+  ms-core-python:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: ecoraee-ms-core-python
+    restart: unless-stopped
+    ports:
+      - "5001:5001"
+    environment:
+      - PORT=5001
+      - DATABASE_URL=${DATABASE_URL:-}
+      - SQLITE_PATH=/data/ecoraee.db
+      - REDIS_URL=${REDIS_URL:-redis://redis-cache:6379/0}
+      - AWS_REGION=${AWS_REGION:-us-east-1}
+      - AWS_S3_BUCKET_EVIDENCIAS=${AWS_S3_BUCKET_EVIDENCIAS:-ecoraee-evidencias-bucket}
+      - AWS_SNS_TOPIC_ARN=${AWS_SNS_TOPIC_ARN:-}
+      - MS_DIJKSTRA_URL=http://ms-dijkstra-go:5002/health
+      - MS_CENTROS_URL=http://ms-centros-node:5003/health
+      - MS_AUDITORIA_URL=http://ms-auditoria-java:5004/health
+    volumes:
+      - ./backend:/data
+    networks:
+      - ecoraee-net
+
+  # =========================================================================
+  # 2. MICROSERVICIO DE RED LOGÍSTICA & DIJKSTRA (Go 1.22 :5002)
+  # =========================================================================
+  ms-dijkstra-go:
+    build:
+      context: ./services/ms-dijkstra-go
+      dockerfile: Dockerfile
+    container_name: ecoraee-ms-dijkstra-go
+    restart: unless-stopped
+    ports:
+      - "5002:5002"
+    environment:
+      - PORT=5002
+      - DATABASE_URL=${DATABASE_URL:-}
+      - SQLITE_PATH=/data/ecoraee.db
+    volumes:
+      - ./backend:/data
+    networks:
+      - ecoraee-net
+
+  # =========================================================================
+  # 3. MICROSERVICIO DE CENTROS DE ACOPIO (Node.js 20 / Express :5003)
+  # =========================================================================
+  ms-centros-node:
+    build:
+      context: ./services/ms-centros-node
+      dockerfile: Dockerfile
+    container_name: ecoraee-ms-centros-node
+    restart: unless-stopped
+    ports:
+      - "5003:5003"
+    environment:
+      - PORT=5003
+      - DATABASE_URL=${DATABASE_URL:-}
+      - SQLITE_PATH=/data/ecoraee.db
+    volumes:
+      - ./backend:/data
+    networks:
+      - ecoraee-net
+
+  # =========================================================================
+  # 4. MICROSERVICIO DE AUDITORÍA E INMUTABILIDAD (Java 17 :5004)
+  # =========================================================================
+  ms-auditoria-java:
+    build:
+      context: ./services/ms-auditoria-java
+      dockerfile: Dockerfile
+    container_name: ecoraee-ms-auditoria-java
+    restart: unless-stopped
+    ports:
+      - "5004:5004"
+    environment:
+      - PORT=5004
+      - DATABASE_URL=${DATABASE_URL:-}
+      - SQLITE_PATH=/data/ecoraee.db
+    volumes:
+      - ./backend:/data
+    networks:
+      - ecoraee-net
+
+  # =========================================================================
+  # 5. CAPA DE CACHÉ EN MEMORIA (Emulador local de Amazon ElastiCache Redis)
+  # En AWS ECS/EC2 se apunta REDIS_URL directamente al endpoint de ElastiCache
+  # =========================================================================
+  redis-cache:
+    image: redis:7-alpine
+    container_name: ecoraee-redis-cache
+    restart: unless-stopped
+    ports:
+      - "6379:6379"
+    networks:
+      - ecoraee-net
+
+networks:
+  ecoraee-net:
+    driver: bridge

@@ -185,11 +185,11 @@ export function SolicitudesPage() {
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-extrabold text-slate-900 tracking-tight flex items-center gap-2">
-            <Truck className="w-7 h-7 text-emerald-600" />
+          <h1 className="text-xl sm:text-2xl font-extrabold text-slate-900 tracking-tight flex items-center gap-2">
+            <Truck className="w-6 h-6 sm:w-7 sm:h-7 text-[#910048] shrink-0" />
             Solicitudes y Movimientos Logísticos
           </h1>
-          <p className="text-sm text-slate-500 mt-1">
+          <p className="text-xs sm:text-sm text-slate-500 mt-1">
             Programación de recolecciones, transportistas, guías de custodia y recepción en centros de acopio.
           </p>
         </div>
@@ -197,6 +197,7 @@ export function SolicitudesPage() {
         <Button
           variant="primary"
           icon={Plus}
+          className="w-full sm:w-auto justify-center"
           onClick={() => setIsFormOpen(true)}
         >
           Nueva Solicitud de Retiro

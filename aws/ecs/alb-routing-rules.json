@@ -1,0 +1,39 @@
+{
+  "alb_name": "ecoraee-cloud-alb",
+  "scheme": "internet-facing",
+  "listener_port": 80,
+  "routing_rules": [
+    {
+      "priority": 10,
+      "path_pattern": "/api/red*",
+      "target_group": "tg-ecoraee-dijkstra-go",
+      "target_port": 5002,
+      "health_check_path": "/health",
+      "microservice": "ms-dijkstra-go (Go 1.22)"
+    },
+    {
+      "priority": 20,
+      "path_pattern": "/api/centros*",
+      "target_group": "tg-ecoraee-centros-node",
+      "target_port": 5003,
+      "health_check_path": "/health",
+      "microservice": "ms-centros-node (Node.js 20)"
+    },
+    {
+      "priority": 30,
+      "path_pattern": "/api/auditoria*",
+      "target_group": "tg-ecoraee-auditoria-java",
+      "target_port": 5004,
+      "health_check_path": "/health",
+      "microservice": "ms-auditoria-java (Java 17)"
+    },
+    {
+      "priority": "default",
+      "path_pattern": "/*",
+      "target_group": "tg-ecoraee-core-python",
+      "target_port": 5001,
+      "health_check_path": "/api/health",
+      "microservice": "ms-core-python (Python 3.11 FastAPI)"
+    }
+  ]
+}

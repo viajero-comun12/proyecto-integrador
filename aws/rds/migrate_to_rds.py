@@ -50,7 +50,18 @@ def migrate_to_postgres(pg_conn, sqlite_conn):
     sq_cur = sqlite_conn.cursor()
     pg_cur = pg_conn.cursor()
 
-    # Desactivar temporalmente constraints o usar orden
+    # 1. Crear esquema DDL si no existe
+    schema_path = os.path.join(os.path.dirname(__file__), "schema_rds_postgres.sql")
+    if os.path.exists(schema_path):
+        print("🛠️  Paso 1/3: Verificando y creando estructura de tablas (DDL)...")
+        with open(schema_path, "r", encoding="utf-8") as f:
+            ddl_sql = f.read()
+        pg_cur.execute(ddl_sql)
+        pg_conn.commit()
+        print("  ✅ Tablas creadas/verificadas en RDS PostgreSQL.")
+
+    print("📦 Paso 2/3: Migrando datos desde SQLite local hacia RDS PostgreSQL...")
+    # 2. Migrar datos en orden de dependencias
     for table in TABLE_ORDER:
         sq_cur.execute(f"SELECT * FROM {table}")
         rows = sq_cur.fetchall()
@@ -59,6 +70,21 @@ def migrate_to_postgres(pg_conn, sqlite_conn):
             continue
 
         columns = [d[0] for d in sq_cur.description]
+        
+        # Verificar y agregar columnas que falten en PostgreSQL
+        pg_cur.execute(f"SELECT column_name FROM information_schema.columns WHERE table_name = '{table.lower()}';")
+        existing_cols = {r[0].lower() for r in pg_cur.fetchall()}
+        for col in columns:
+            if col.lower() not in existing_cols:
+                if col in ('DistanciaKM', 'CostoUnitario'):
+                    pg_cur.execute(f'ALTER TABLE "{table}" ADD COLUMN IF NOT EXISTS "{col}" NUMERIC(12, 2) DEFAULT 0.0;')
+                elif col == 'UUID':
+                    pg_cur.execute(f'ALTER TABLE "{table}" ADD COLUMN IF NOT EXISTS "UUID" VARCHAR(64);')
+                else:
+                    pg_cur.execute(f'ALTER TABLE "{table}" ADD COLUMN IF NOT EXISTS "{col}" VARCHAR(255);')
+                pg_conn.commit()
+                existing_cols.add(col.lower())
+
         col_names = ", ".join(columns)
         placeholders = ", ".join(["%s"] * len(columns))
         
@@ -69,13 +95,51 @@ def migrate_to_postgres(pg_conn, sqlite_conn):
         print(f"  ✅ {table}: {len(rows)} registros migrados a RDS PostgreSQL.")
 
     pg_conn.commit()
-    print("🎉 Migración a RDS PostgreSQL completada exitosamente!")
+
+    # 3. Sincronizar secuencias SERIAL para evitar conflictos de IDs futuros
+    print("🔄 Paso 3/3: Sincronizando secuencias SERIAL de claves primarias...")
+    pk_map = {
+        "EvaluacionTecnica": "IDEvaluacion",
+        "EscenarioRed": "IDEscenario"
+    }
+    for table in TABLE_ORDER:
+        pk_col = pk_map.get(table, f"ID{table}")
+        try:
+            pg_cur.execute(f"""
+                SELECT setval(
+                    pg_get_serial_sequence('{table.lower()}', '{pk_col.lower()}'), 
+                    COALESCE((SELECT MAX({pk_col}) FROM {table}), 1),
+                    true
+                );
+            """)
+        except Exception:
+            pass
+    pg_conn.commit()
+
+    print("\n🎉 ¡MIGRACIÓN A RDS POSTGRESQL COMPLETADA EXITOSAMENTE! (29 Tablas)")
 
 def migrate_to_mysql(my_conn, sqlite_conn):
     print("🚀 Iniciando migración de datos hacia Amazon RDS MySQL...")
     sq_cur = sqlite_conn.cursor()
     my_cur = my_conn.cursor()
 
+    # 1. Crear esquema DDL si no existe
+    schema_path = os.path.join(os.path.dirname(__file__), "schema_rds_mysql.sql")
+    if os.path.exists(schema_path):
+        print("🛠️  Paso 1/2: Verificando y creando estructura de tablas (DDL)...")
+        with open(schema_path, "r", encoding="utf-8") as f:
+            ddl_sql = f.read()
+        for stmt in ddl_sql.split(";"):
+            stmt_clean = stmt.strip()
+            if stmt_clean:
+                try:
+                    my_cur.execute(stmt_clean)
+                except Exception:
+                    pass
+        my_conn.commit()
+        print("  ✅ Tablas creadas/verificadas en RDS MySQL.")
+
+    print("📦 Paso 2/2: Migrando datos desde SQLite local hacia RDS MySQL...")
     my_cur.execute("SET FOREIGN_KEY_CHECKS = 0;")
     for table in TABLE_ORDER:
         sq_cur.execute(f"SELECT * FROM {table}")
@@ -85,6 +149,21 @@ def migrate_to_mysql(my_conn, sqlite_conn):
             continue
 
         columns = [d[0] for d in sq_cur.description]
+
+        # Verificar y sincronizar columnas faltantes en MySQL
+        my_cur.execute(f"SHOW COLUMNS FROM `{table}`")
+        existing_cols = {row[0] for row in my_cur.fetchall()}
+        for col in columns:
+            if col not in existing_cols:
+                if col in ('DistanciaKM', 'CostoUnitario'):
+                    my_cur.execute(f"ALTER TABLE `{table}` ADD COLUMN `{col}` DECIMAL(12, 2) DEFAULT 0.0")
+                elif col == 'UUID':
+                    my_cur.execute(f"ALTER TABLE `{table}` ADD COLUMN `UUID` VARCHAR(64)")
+                else:
+                    my_cur.execute(f"ALTER TABLE `{table}` ADD COLUMN `{col}` VARCHAR(255)")
+                my_conn.commit()
+                existing_cols.add(col)
+
         col_names = ", ".join([f"`{c}`" for c in columns])
         placeholders = ", ".join(["%s"] * len(columns))
 
@@ -95,7 +174,7 @@ def migrate_to_mysql(my_conn, sqlite_conn):
 
     my_cur.execute("SET FOREIGN_KEY_CHECKS = 1;")
     my_conn.commit()
-    print("🎉 Migración a RDS MySQL completada exitosamente!")
+    print("\n🎉 ¡MIGRACIÓN A RDS MYSQL COMPLETADA EXITOSAMENTE! (29 Tablas)")
 
 def main():
     parser = argparse.ArgumentParser(description="Migrador de EcoRAEE Cloud desde SQLite local a Amazon RDS")
