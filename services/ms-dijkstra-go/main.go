@@ -36,37 +36,56 @@ func cleanEnv(key, def string) string {
 
 func initDB() error {
 	rawURL := cleanEnv("DATABASE_URL", "")
-	if !strings.HasPrefix(rawURL, "mysql://") {
-		return fmt.Errorf("DATABASE_URL debe iniciar con mysql:// para conectar a Amazon RDS MySQL")
+	if strings.HasPrefix(rawURL, "mysql://") {
+		u, err := url.Parse(rawURL)
+		if err != nil {
+			return fmt.Errorf("invalid mysql DATABASE_URL: %w", err)
+		}
+		user := u.User.Username()
+		pass, _ := u.User.Password()
+		host := u.Hostname()
+		port := u.Port()
+		if port == "" {
+			port = "3306"
+		}
+		dbName := strings.TrimPrefix(u.Path, "/")
+		dsn := fmt.Sprintf("%s:%s@tcp(%s:%s)/%s?parseTime=false&charset=utf8mb4&timeout=5s", user, pass, host, port, dbName)
+		db, err := sql.Open("mysql", dsn)
+		if err != nil {
+			return err
+		}
+		db.SetMaxOpenConns(10)
+		db.SetMaxIdleConns(5)
+		db.SetConnMaxLifetime(5 * time.Minute)
+		if err := db.Ping(); err != nil {
+			log.Printf("⚠️ MySQL ping inicial falló (se reintentará por petición): %v", err)
+		} else {
+			log.Printf("📡 [ms-dijkstra-go] Conectado a Amazon RDS MySQL (%s:%s/%s)", host, port, dbName)
+		}
+		dbConn = db
+		dbDriver = "mysql"
+		return nil
 	}
-	u, err := url.Parse(rawURL)
-	if err != nil {
-		return fmt.Errorf("invalid mysql DATABASE_URL: %w", err)
-	}
-	user := u.User.Username()
-	pass, _ := u.User.Password()
-	host := u.Hostname()
-	port := u.Port()
-	if port == "" {
-		port = "3306"
-	}
-	dbName := strings.TrimPrefix(u.Path, "/")
-	dsn := fmt.Sprintf("%s:%s@tcp(%s:%s)/%s?parseTime=false&charset=utf8mb4&timeout=5s", user, pass, host, port, dbName)
-	db, err := sql.Open("mysql", dsn)
+
+	// Fallback a SQLite local compartido (solo cuando se compila con -tags sqlite)
+	sqlitePath := cleanEnv("SQLITE_PATH", "/data/ecoraee.db")
+	db, err := openSQLiteFallback(sqlitePath)
 	if err != nil {
 		return err
 	}
-	db.SetMaxOpenConns(10)
-	db.SetMaxIdleConns(5)
-	db.SetConnMaxLifetime(5 * time.Minute)
-	if err := db.Ping(); err != nil {
-		log.Printf("⚠️ MySQL ping inicial falló (se reintentará por petición): %v", err)
-	} else {
-		log.Printf("📡 [ms-dijkstra-go] Conectado a Amazon RDS MySQL (%s:%s/%s)", host, port, dbName)
-	}
 	dbConn = db
-	dbDriver = "mysql"
+	dbDriver = "sqlite"
 	return nil
+}
+
+type statusRecorder struct {
+	http.ResponseWriter
+	status int
+}
+
+func (sr *statusRecorder) WriteHeader(code int) {
+	sr.status = code
+	sr.ResponseWriter.WriteHeader(code)
 }
 
 func writeJSON(w http.ResponseWriter, status int, payload interface{}) {
@@ -78,37 +97,154 @@ func writeJSON(w http.ResponseWriter, status int, payload interface{}) {
 
 func withCORS(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		start := time.Now()
 		w.Header().Set("Access-Control-Allow-Origin", "*")
 		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
-		w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization")
+		w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization, X-User-Id, X-User-Name, X-Client-City")
+		w.Header().Set("Access-Control-Expose-Headers", "X-Geo-Warning")
 		if r.Method == http.MethodOptions {
 			w.WriteHeader(http.StatusNoContent)
 			return
 		}
-		next(w, r)
+		rec := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
+		next(rec, r)
+		if r.URL.Path != "/health" || rec.status >= 400 {
+			latencyMs := float64(time.Since(start).Microseconds()) / 1000.0
+			geoWarn := rec.Header().Get("X-Geo-Warning") != ""
+			level := "INFO"
+			if rec.status >= 400 || geoWarn {
+				level = "WARN"
+			}
+			entry := map[string]interface{}{
+				"timestamp":   time.Now().UTC().Format(time.RFC3339),
+				"level":       level,
+				"service":     "ms-dijkstra-go",
+				"language":    "Go 1.22 (Golang)",
+				"method":      r.Method,
+				"path":        r.URL.Path,
+				"status":      rec.status,
+				"latency_ms":  math.Round(latencyMs*100) / 100,
+				"client_ip":   extractClientIP(r),
+				"operator":    strings.ToLower(strings.TrimSpace(r.Header.Get("X-User-Name"))),
+				"zone":        strings.ToLower(strings.TrimSpace(r.Header.Get("X-Client-City"))),
+				"geo_warning": geoWarn,
+			}
+			if b, err := json.Marshal(entry); err == nil {
+				fmt.Println(string(b))
+			}
+		}
 	}
 }
 
-func logAudit(userID int, table, action, detail string) {
+func extractClientIP(r *http.Request) string {
+	raw := strings.TrimSpace(r.Header.Get("X-Forwarded-For"))
+	if raw == "" {
+		raw = strings.TrimSpace(r.Header.Get("CloudFront-Viewer-Address"))
+	}
+	if raw == "" {
+		raw = strings.TrimSpace(r.Header.Get("X-Real-IP"))
+	}
+	if raw == "" {
+		raw = strings.TrimSpace(r.RemoteAddr)
+	}
+	if idx := strings.Index(raw, ","); idx >= 0 {
+		raw = strings.TrimSpace(raw[:idx])
+	}
+	if strings.Count(raw, ":") == 1 && strings.Contains(raw, ".") {
+		raw = strings.SplitN(raw, ":", 2)[0]
+	}
+	if raw == "" {
+		return "desconocida"
+	}
+	return raw
+}
+
+func logAudit(r *http.Request, w http.ResponseWriter, userID int, table, action, detail string) {
 	if dbConn == nil {
 		return
 	}
+	ip := "desconocida"
+	userName := "admin uide"
+	city := "quito"
+	if r != nil {
+		ip = extractClientIP(r)
+		if uidHdr := strings.TrimSpace(r.Header.Get("X-User-Id")); uidHdr != "" {
+			if parsed, err := strconv.Atoi(uidHdr); err == nil && parsed > 0 {
+				userID = parsed
+			}
+		}
+		if uHdr := strings.TrimSpace(r.Header.Get("X-User-Name")); uHdr != "" {
+			userName = strings.ToLower(uHdr)
+		}
+		if cHdr := strings.TrimSpace(r.Header.Get("X-Client-City")); cHdr != "" {
+			city = strings.ToLower(cHdr)
+		}
+	}
+	if userID <= 0 {
+		userID = 1
+	}
+
+	allowedCities := cleanEnv("ALLOWED_CITIES", "quito,cumbayá,cumbaya,campus uide,planta norte,planta sur,centro valle")
+	cityOK := false
+	for _, c := range strings.Split(allowedCities, ",") {
+		if strings.TrimSpace(strings.ToLower(c)) == city {
+			cityOK = true
+			break
+		}
+	}
+	ipLower := strings.ToLower(ip)
+	ipOK := false
+	prefixes := []string{"127.", "::1", "10.", "172.", "192.168.", "localhost"}
+	if extra := cleanEnv("ALLOWED_IP_PREFIXES", ""); extra != "" {
+		for _, p := range strings.Split(extra, ",") {
+			p = strings.TrimSpace(strings.ToLower(p))
+			if p != "" {
+				prefixes = append(prefixes, p)
+			}
+		}
+	}
+	for _, p := range prefixes {
+		if strings.HasPrefix(ipLower, p) {
+			ipOK = true
+			break
+		}
+	}
+	reasons := []string{}
+	if !cityOK {
+		reasons = append(reasons, fmt.Sprintf("ciudad '%s' fuera de zona designada", city))
+	}
+	if !ipOK {
+		reasons = append(reasons, fmt.Sprintf("ip externa '%s' fuera de red autorizada", ip))
+	}
+
+	meta := fmt.Sprintf("[ip: %s | operador: %s | zona: %s]", ip, userName, city)
+	fullDetail := fmt.Sprintf("%s %s", strings.TrimSpace(detail), meta)
+	if len(reasons) > 0 {
+		warning := "ADVERTENCIA FUERA DE ZONA: " + strings.Join(reasons, ", ")
+		fullDetail = fmt.Sprintf("%s [%s]", fullDetail, warning)
+		if w != nil {
+			w.Header().Set("X-Geo-Warning", warning)
+		}
+	}
+
 	var q string
 	if dbDriver == "mysql" {
 		q = "INSERT INTO Auditoria (IDUsuario, TablaAfectada, AccionRealizada, FechaHora, Detalle) VALUES (?, ?, ?, CURRENT_TIMESTAMP, ?)"
 	} else {
 		q = "INSERT INTO Auditoria (IDUsuario, TablaAfectada, AccionRealizada, FechaHora, Detalle) VALUES (?, ?, ?, datetime('now', 'localtime'), ?)"
 	}
-	_, _ = dbConn.Exec(q, userID, table, action, detail)
+	_, _ = dbConn.Exec(q, userID, table, action, fullDetail)
 }
 
 type NodoMeta struct {
-	IDNodo          int    `json:"IDNodo"`
-	TipoNodo        string `json:"TipoNodo"`
-	IDCentro        int    `json:"IDCentro"`
-	CentroNombre    string `json:"CentroNombre"`
-	Direccion       string `json:"Direccion"`
-	UbicacionNombre string `json:"UbicacionNombre,omitempty"`
+	IDNodo          int      `json:"IDNodo"`
+	TipoNodo        string   `json:"TipoNodo"`
+	IDCentro        int      `json:"IDCentro"`
+	CentroNombre    string   `json:"CentroNombre"`
+	Direccion       string   `json:"Direccion"`
+	UbicacionNombre string   `json:"UbicacionNombre,omitempty"`
+	Latitud         *float64 `json:"Latitud,omitempty"`
+	Longitud        *float64 `json:"Longitud,omitempty"`
 }
 
 type Edge struct {
@@ -185,11 +321,110 @@ func handleHealth(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-func handleNodos(w http.ResponseWriter, r *http.Request) {
-	rows, err := dbConn.Query(`
-		SELECT n.IDNodo, COALESCE(n.TipoNodo, ''), n.IDCentro, COALESCE(c.Nombre, ''), COALESCE(c.Direccion, '')
+func haversineRoadKm(lat1, lon1, lat2, lon2 float64, fallbackID1, fallbackID2 int) float64 {
+	if lat1 != 0 && lon1 != 0 && lat2 != 0 && lon2 != 0 && (lat1 != lat2 || lon1 != lon2) {
+		const earthKm = 6371.0
+		dLat := (lat2 - lat1) * math.Pi / 180.0
+		dLon := (lon2 - lon1) * math.Pi / 180.0
+		a := math.Sin(dLat/2)*math.Sin(dLat/2) +
+			math.Cos(lat1*math.Pi/180.0)*math.Cos(lat2*math.Pi/180.0)*math.Sin(dLon/2)*math.Sin(dLon/2)
+		c := 2 * math.Atan2(math.Sqrt(a), math.Sqrt(1-a))
+		roadKm := earthKm * c * 1.28 // factor de trazado vial urbano Quito
+		if roadKm < 2.5 {
+			roadKm = 2.5
+		}
+		return math.Round(roadKm*10) / 10
+	}
+	// Distancia determinística diferenciada por par de nodos si no tienen GPS distinto
+	seed := (fallbackID1*7 + fallbackID2*13) % 18
+	return math.Round((6.5+float64(seed)*1.15)*10) / 10
+}
+
+func ensureCentrosSyncedToNodos() {
+	if dbConn == nil {
+		return
+	}
+	_, _ = dbConn.Exec(`
+		INSERT INTO Nodo (TipoNodo, IDCentro)
+		SELECT CASE WHEN c.IDDestino IS NOT NULL THEN 'Destino' ELSE 'Intermedio' END, c.IDCentro
+		FROM Centro c
+		WHERE NOT EXISTS (SELECT 1 FROM Nodo n WHERE n.IDCentro = c.IDCentro)
+	`)
+
+	// Conectar automáticamente cualquier nodo aislado (sin aristas) al primer escenario activo
+	var escID int
+	if err := dbConn.QueryRow("SELECT IDEscenario FROM EscenarioRed ORDER BY IDEscenario ASC LIMIT 1").Scan(&escID); err != nil || escID == 0 {
+		return
+	}
+
+	type nodeGeo struct {
+		id  int
+		lat float64
+		lon float64
+	}
+	allRows, err := dbConn.Query(`
+		SELECT n.IDNodo, COALESCE(c.Latitud, u.Latitud, 0), COALESCE(c.Longitud, u.Longitud, 0)
 		FROM Nodo n
 		JOIN Centro c ON n.IDCentro = c.IDCentro
+		LEFT JOIN Ubicacion u ON c.IDUbicacion = u.IDUbicacion
+		ORDER BY n.IDNodo ASC
+	`)
+	if err != nil {
+		return
+	}
+	var allNodes []nodeGeo
+	for allRows.Next() {
+		var ng nodeGeo
+		if allRows.Scan(&ng.id, &ng.lat, &ng.lon) == nil {
+			allNodes = append(allNodes, ng)
+		}
+	}
+	allRows.Close()
+	if len(allNodes) < 2 {
+		return
+	}
+
+	for _, nd := range allNodes {
+		var edgeCount int
+		if dbConn.QueryRow("SELECT COUNT(*) FROM Arista WHERE IDNodo = ? OR IDNodoDestino = ?", nd.id, nd.id).Scan(&edgeCount) == nil && edgeCount == 0 {
+			// Conectar este nuevo nodo con hasta 2 nodos principales existentes
+			linked := 0
+			for _, other := range allNodes {
+				if other.id == nd.id {
+					continue
+				}
+				dist := haversineRoadKm(other.lat, other.lon, nd.lat, nd.lon, other.id, nd.id)
+				cost := 1.95
+				if linked == 1 {
+					cost = 2.65
+				}
+				_, _ = dbConn.Exec(
+					"INSERT INTO Arista (IDEscenario, IDNodo, IDNodoDestino, CapacidadFlujo, DistanciaKM, CostoUnitario) VALUES (?, ?, ?, ?, ?, ?)",
+					escID, other.id, nd.id, 3000.0, dist, cost,
+				)
+				linked++
+				if linked >= 2 {
+					break
+				}
+			}
+		}
+	}
+}
+
+func handleNodos(w http.ResponseWriter, r *http.Request) {
+	ensureCentrosSyncedToNodos()
+	rows, err := dbConn.Query(`
+		SELECT
+			n.IDNodo,
+			COALESCE(n.TipoNodo, ''),
+			n.IDCentro,
+			COALESCE(c.Nombre, ''),
+			COALESCE(c.Direccion, ''),
+			COALESCE(c.Latitud, u.Latitud),
+			COALESCE(c.Longitud, u.Longitud)
+		FROM Nodo n
+		JOIN Centro c ON n.IDCentro = c.IDCentro
+		LEFT JOIN Ubicacion u ON c.IDUbicacion = u.IDUbicacion
 		ORDER BY n.IDNodo ASC
 	`)
 	if err != nil {
@@ -201,7 +436,16 @@ func handleNodos(w http.ResponseWriter, r *http.Request) {
 	nodos := []NodoMeta{}
 	for rows.Next() {
 		var n NodoMeta
-		if err := rows.Scan(&n.IDNodo, &n.TipoNodo, &n.IDCentro, &n.CentroNombre, &n.Direccion); err == nil {
+		var lat, lon sql.NullFloat64
+		if err := rows.Scan(&n.IDNodo, &n.TipoNodo, &n.IDCentro, &n.CentroNombre, &n.Direccion, &lat, &lon); err == nil {
+			if lat.Valid {
+				v := lat.Float64
+				n.Latitud = &v
+			}
+			if lon.Valid {
+				v := lon.Float64
+				n.Longitud = &v
+			}
 			nodos = append(nodos, n)
 		}
 	}
@@ -228,7 +472,7 @@ func handleEscenarios(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		newID, _ := res.LastInsertId()
-		logAudit(uid, "EscenarioRed", "INSERT", fmt.Sprintf("Nuevo escenario de red (Go): %s", body.NombreEscenario))
+		logAudit(r, w, uid, "EscenarioRed", "INSERT", fmt.Sprintf("Nuevo escenario de red (Go): %s", body.NombreEscenario))
 		writeJSON(w, http.StatusCreated, map[string]interface{}{"success": true, "message": "Escenario creado", "IDEscenario": newID})
 		return
 	}
@@ -367,7 +611,7 @@ func handleAristas(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	newID, _ := res.LastInsertId()
-	logAudit(1, "Arista", "INSERT", fmt.Sprintf("Nueva arista #%d en Escenario #%d: Nodo %d -> Nodo %d (%.1fkm, $%.2f/km)", newID, body.IDEscenario, body.IDNodo, body.IDNodoDestino, body.DistanciaKM, body.CostoUnitario))
+	logAudit(r, w, 1, "Arista", "INSERT", fmt.Sprintf("Nueva arista #%d en Escenario #%d: Nodo %d -> Nodo %d (%.1fkm, $%.2f/km)", newID, body.IDEscenario, body.IDNodo, body.IDNodoDestino, body.DistanciaKM, body.CostoUnitario))
 	writeJSON(w, http.StatusCreated, map[string]interface{}{"success": true, "message": "Ruta agregada al escenario", "IDArista": newID})
 }
 
@@ -385,7 +629,7 @@ func handleAristaByID(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusInternalServerError, map[string]interface{}{"success": false, "message": err.Error()})
 			return
 		}
-		logAudit(1, "Arista", "DELETE", fmt.Sprintf("Eliminación de arista #%d (Go)", id))
+		logAudit(r, w, 1, "Arista", "DELETE", fmt.Sprintf("Eliminación de arista #%d (Go)", id))
 		writeJSON(w, http.StatusOK, map[string]interface{}{"success": true, "message": "Arista eliminada"})
 		return
 	}
@@ -422,7 +666,7 @@ func handleAristaByID(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusInternalServerError, map[string]interface{}{"success": false, "message": err.Error()})
 			return
 		}
-		logAudit(1, "Arista", "UPDATE", fmt.Sprintf("Arista #%d actualizada (Go): %.1fkm, $%.2f/km, cap=%.0f", id, curDist, curCost, curCap))
+		logAudit(r, w, 1, "Arista", "UPDATE", fmt.Sprintf("Arista #%d actualizada (Go): %.1fkm, $%.2f/km, cap=%.0f", id, curDist, curCost, curCap))
 		writeJSON(w, http.StatusOK, map[string]interface{}{
 			"success":        true,
 			"message":        "Arista actualizada correctamente",
@@ -460,7 +704,7 @@ func handleNodoByID(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusInternalServerError, map[string]interface{}{"success": false, "message": err.Error()})
 		return
 	}
-	logAudit(1, "Nodo", "UPDATE", fmt.Sprintf("Nodo #%d actualizado (Go) a tipo '%s'", id, body.TipoNodo))
+	logAudit(r, w, 1, "Nodo", "UPDATE", fmt.Sprintf("Nodo #%d actualizado (Go) a tipo '%s'", id, body.TipoNodo))
 	writeJSON(w, http.StatusOK, map[string]interface{}{"success": true, "message": "Nodo actualizado", "IDNodo": id, "TipoNodo": body.TipoNodo})
 }
 
@@ -491,7 +735,7 @@ func handleCalibrarPesos(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	logAudit(1, "Arista", "UPDATE", fmt.Sprintf("Calibración de pesos diferenciados (Go): %d aristas actualizadas para Dijkstra Distancia vs Costo", updated))
+	logAudit(r, w, 1, "Arista", "UPDATE", fmt.Sprintf("Calibración de pesos diferenciados (Go): %d aristas actualizadas para Dijkstra Distancia vs Costo", updated))
 	writeJSON(w, http.StatusOK, map[string]interface{}{
 		"success": true,
 		"message": "Pesos de red calibrados con tarifas y distancias reales diferenciadas (ahora Mínima Distancia y Mínimo Costo elegirán rutas distintas)",
@@ -518,25 +762,49 @@ func handleSimular(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	rows, err := dbConn.Query("SELECT COALESCE(CapacidadFlujo, 0) FROM Arista WHERE IDEscenario = ?", id)
-	totalCap := 0.0
-	hasAristas := false
+	rows, err := dbConn.Query("SELECT COALESCE(CapacidadFlujo, 0), COALESCE(DistanciaKM, 15.0), COALESCE(CostoUnitario, 2.5) FROM Arista WHERE IDEscenario = ?", id)
+	const factorUtilizacion = 0.72
+	const capacidadCamionKg = 1500.0
+	flujoMax := 0.0
+	costoMin := 0.0
+	totalDistKm := 0.0
+	totalViajes := 0
+	numAristas := 0
 	if err == nil {
 		for rows.Next() {
-			var capVal float64
-			if rows.Scan(&capVal) == nil {
-				totalCap += capVal
-				hasAristas = true
+			var capVal, distVal, costUnitVal float64
+			if rows.Scan(&capVal, &distVal, &costUnitVal) == nil {
+				if capVal <= 0 {
+					capVal = 1500.0
+				}
+				if distVal <= 0 {
+					distVal = 15.0
+				}
+				if costUnitVal <= 0 {
+					costUnitVal = 2.5
+				}
+				flujoArista := capVal * factorUtilizacion
+				viajesArista := int(math.Max(1.0, math.Ceil(flujoArista/capacidadCamionKg)))
+				costoViaje := distVal * costUnitVal
+				flujoMax += flujoArista
+				costoMin += float64(viajesArista) * costoViaje
+				totalDistKm += distVal
+				totalViajes += viajesArista
+				numAristas++
 			}
 		}
 		rows.Close()
 	}
 
-	flujoMax := 3500.0
-	if hasAristas {
-		flujoMax = math.Round(totalCap*0.72*100) / 100
+	if numAristas == 0 {
+		flujoMax = 2500.0
+		totalViajes = 2
+		totalDistKm = 15.0
+		costoMin = 75.0
 	}
-	costoMin := math.Round(flujoMax*2.68*100) / 100
+	flujoMax = math.Round(flujoMax*100) / 100
+	costoMin = math.Round(costoMin*100) / 100
+	totalDistKm = math.Round(totalDistKm*100) / 100
 
 	var resID int
 	err = dbConn.QueryRow("SELECT IDResultado FROM ResultadoFlujo WHERE IDEscenario = ?", id).Scan(&resID)
@@ -552,21 +820,30 @@ func handleSimular(w http.ResponseWriter, r *http.Request) {
 		_, _ = dbConn.Exec("UPDATE EscenarioRed SET FechaSimulacion = datetime('now', 'localtime') WHERE IDEscenario = ?", id)
 	}
 
-	logAudit(1, "ResultadoFlujo", "UPDATE", fmt.Sprintf("Simulación de flujo ejecutada (Go) para Escenario #%d: FlujoMax=%.2f", id, flujoMax))
+	logAudit(r, w, 1, "ResultadoFlujo", "UPDATE", fmt.Sprintf("Simulación de flujo ejecutada (Go) para Escenario #%d: FlujoMax=%.2f kg, CostoMin=$%.2f USD (%d viajes)", id, flujoMax, costoMin, totalViajes))
 
 	writeJSON(w, http.StatusOK, map[string]interface{}{
 		"success":      true,
 		"microservice": "ms-dijkstra-go",
-		"message":      "Simulación de flujo máximo ejecutada con éxito (Motor Go)",
+		"message":      fmt.Sprintf("Simulación ejecutada: %.0f kg efectivos en %d viajes estimados ($%.2f USD)", flujoMax, totalViajes, costoMin),
 		"data": map[string]interface{}{
 			"IDEscenario":   id,
 			"FlujoMax":      flujoMax,
 			"CostoMinTotal": costoMin,
+			"desglose": map[string]interface{}{
+				"num_aristas":         numAristas,
+				"distancia_total_km":  totalDistKm,
+				"viajes_estimados":    totalViajes,
+				"capacidad_camion_kg": capacidadCamionKg,
+				"factor_utilizacion":  factorUtilizacion,
+				"formula":             "Σ [ ceil((Capacidad × 0.72) / 1500 kg) × (DistanciaKM × CostoUnitario $/km) ]",
+			},
 		},
 	})
 }
 
 func runDijkstra(origenID, destinoID int, escenarioID *int, criterio string, modoSeguridad bool) (int, map[string]interface{}) {
+	ensureCentrosSyncedToNodos()
 	nRows, err := dbConn.Query(`
 		SELECT n.IDNodo, n.TipoNodo, n.IDCentro, c.Nombre, c.Direccion, COALESCE(u.Nombre, 'Zona Logística EcoRAEE')
 		FROM Nodo n

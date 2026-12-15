@@ -52,7 +52,10 @@ CREATE TABLE IF NOT EXISTS TipoCentro (
 CREATE TABLE IF NOT EXISTS Ubicacion (
     IDUbicacion INTEGER PRIMARY KEY AUTOINCREMENT,
     Nombre TEXT NOT NULL,
-    Direccion TEXT NOT NULL
+    Direccion TEXT NOT NULL,
+    Ciudad TEXT DEFAULT 'Quito',
+    Latitud REAL,
+    Longitud REAL
 );
 
 -- 7. Capacidad
@@ -75,6 +78,10 @@ CREATE TABLE IF NOT EXISTS Centro (
     IDCentro INTEGER PRIMARY KEY AUTOINCREMENT,
     Nombre TEXT NOT NULL,
     Direccion TEXT NOT NULL,
+    ImagenURL TEXT,
+    MapaURL TEXT,
+    Latitud REAL,
+    Longitud REAL,
     IDTipoCentro INTEGER NOT NULL,
     IDUbicacion INTEGER NOT NULL,
     IDCapacidad INTEGER NOT NULL,
@@ -167,6 +174,8 @@ CREATE TABLE IF NOT EXISTS Dispositivo (
     UUID TEXT,
     NumeroSerie TEXT NOT NULL UNIQUE,
     Clasificacion TEXT NOT NULL,
+    PesoKg REAL DEFAULT 0.0,
+    ImagenURL TEXT,
     IDCategoria INTEGER NOT NULL,
     IDMarca INTEGER NOT NULL,
     IDCondicion INTEGER NOT NULL,
@@ -201,10 +210,12 @@ CREATE TABLE IF NOT EXISTS Solicitud (
     UUID TEXT,
     IDUsuario INTEGER NOT NULL,
     IDCentro INTEGER NOT NULL,
+    IDDispositivo INTEGER,
     FechaCreacion DATETIME DEFAULT CURRENT_TIMESTAMP,
     Estado TEXT NOT NULL DEFAULT 'Pendiente',
     FOREIGN KEY (IDUsuario) REFERENCES Usuario(IDUsuario),
-    FOREIGN KEY (IDCentro) REFERENCES Centro(IDCentro)
+    FOREIGN KEY (IDCentro) REFERENCES Centro(IDCentro),
+    FOREIGN KEY (IDDispositivo) REFERENCES Dispositivo(IDDispositivo) ON DELETE SET NULL
 );
 
 -- 22. Movimiento

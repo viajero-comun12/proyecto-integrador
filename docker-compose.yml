@@ -29,6 +29,7 @@ services:
       - PORT=5001
       - DATABASE_URL=${DATABASE_URL:-}
       - SQLITE_PATH=/data/ecoraee.db
+      - CORS_ORIGINS=${CORS_ORIGINS:-*}
       - REDIS_URL=${REDIS_URL:-redis://redis-cache:6379/0}
       - AWS_REGION=${AWS_REGION:-us-east-1}
       - AWS_S3_BUCKET_EVIDENCIAS=${AWS_S3_BUCKET_EVIDENCIAS:-ecoraee-evidencias-bucket}
@@ -48,6 +49,8 @@ services:
     build:
       context: ./services/ms-dijkstra-go
       dockerfile: Dockerfile
+      args:
+        ENABLE_SQLITE: "true"
     container_name: ecoraee-ms-dijkstra-go
     restart: unless-stopped
     ports:
@@ -56,6 +59,7 @@ services:
       - PORT=5002
       - DATABASE_URL=${DATABASE_URL:-}
       - SQLITE_PATH=/data/ecoraee.db
+      - CORS_ORIGINS=${CORS_ORIGINS:-*}
     volumes:
       - ./backend:/data
     networks:
@@ -76,6 +80,7 @@ services:
       - PORT=5003
       - DATABASE_URL=${DATABASE_URL:-}
       - SQLITE_PATH=/data/ecoraee.db
+      - CORS_ORIGINS=${CORS_ORIGINS:-*}
     volumes:
       - ./backend:/data
     networks:
@@ -96,6 +101,7 @@ services:
       - PORT=5004
       - DATABASE_URL=${DATABASE_URL:-}
       - SQLITE_PATH=/data/ecoraee.db
+      - CORS_ORIGINS=${CORS_ORIGINS:-*}
     volumes:
       - ./backend:/data
     networks:

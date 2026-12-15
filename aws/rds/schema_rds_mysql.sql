@@ -55,7 +55,10 @@ CREATE TABLE IF NOT EXISTS TipoCentro (
 CREATE TABLE IF NOT EXISTS Ubicacion (
     IDUbicacion INT AUTO_INCREMENT PRIMARY KEY,
     Nombre VARCHAR(100) NOT NULL,
-    Direccion VARCHAR(255) NOT NULL
+    Direccion VARCHAR(255) NOT NULL,
+    Ciudad VARCHAR(100) DEFAULT 'Quito',
+    Latitud DECIMAL(10, 6),
+    Longitud DECIMAL(10, 6)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 -- 7. Capacidad
@@ -78,6 +81,10 @@ CREATE TABLE IF NOT EXISTS Centro (
     IDCentro INT AUTO_INCREMENT PRIMARY KEY,
     Nombre VARCHAR(150) NOT NULL,
     Direccion VARCHAR(255) NOT NULL,
+    ImagenURL VARCHAR(500),
+    MapaURL VARCHAR(500),
+    Latitud DECIMAL(10, 6),
+    Longitud DECIMAL(10, 6),
     IDTipoCentro INT NOT NULL,
     IDUbicacion INT NOT NULL,
     IDCapacidad INT NOT NULL,
@@ -170,6 +177,8 @@ CREATE TABLE IF NOT EXISTS Dispositivo (
     UUID VARCHAR(64),
     NumeroSerie VARCHAR(100) NOT NULL UNIQUE,
     Clasificacion VARCHAR(100) NOT NULL,
+    PesoKg DECIMAL(10, 2) DEFAULT 0.0,
+    ImagenURL VARCHAR(500),
     IDCategoria INT NOT NULL,
     IDMarca INT NOT NULL,
     IDCondicion INT NOT NULL,
@@ -204,6 +213,7 @@ CREATE TABLE IF NOT EXISTS Solicitud (
     UUID VARCHAR(64),
     IDUsuario INT NOT NULL,
     IDCentro INT NOT NULL,
+    IDDispositivo INT NULL,
     FechaCreacion DATETIME DEFAULT CURRENT_TIMESTAMP,
     Estado VARCHAR(50) NOT NULL DEFAULT 'Pendiente',
     FOREIGN KEY (IDUsuario) REFERENCES Usuario(IDUsuario),

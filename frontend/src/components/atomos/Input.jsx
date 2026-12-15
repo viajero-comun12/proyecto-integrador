@@ -1,4 +1,9 @@
 import React from 'react';
+import {
+  inferMaxLength,
+  normalizeDecimalInput,
+  normalizeTextInput
+} from '../../services/inputNormalizer';
 
 export function Input({
   label,
@@ -11,15 +16,93 @@ export function Input({
   disabled = false,
   required = false,
   icon: Icon,
+  maxLength,
+  preserveCase = false,
+  decimal = false,
+  showCounter = true,
   className = '',
   ...props
 }) {
+  const isTextLike = type === 'text' || type === 'email' || type === 'search';
+  const isDecimalMode = decimal || type === 'number';
+  const resolvedMaxLength =
+    maxLength !== undefined
+      ? maxLength
+      : isTextLike
+        ? inferMaxLength(props.name || id || label, type)
+        : undefined;
+
+  const handleChange = (e) => {
+    if (!onChange) return;
+    const raw = e.target.value;
+
+    if (isDecimalMode && typeof raw === 'string' && raw.includes(',')) {
+      const normalized = normalizeDecimalInput(raw);
+      const patchedEvent = {
+        ...e,
+        target: { ...e.target, value: normalized, name: e.target.name }
+      };
+      onChange(patchedEvent);
+      return;
+    }
+
+    if (isTextLike && !preserveCase) {
+      const normalized = normalizeTextInput(raw, {
+        maxLength: resolvedMaxLength,
+        preserveCase: false
+      });
+      if (normalized !== raw) {
+        const patchedEvent = {
+          ...e,
+          target: { ...e.target, value: normalized, name: e.target.name }
+        };
+        onChange(patchedEvent);
+        return;
+      }
+    }
+
+    onChange(e);
+  };
+
+  const handleKeyDown = (e) => {
+    // Si el usuario presiona coma en un campo decimal/numérico, convertirla a punto
+    if (isDecimalMode && e.key === ',') {
+      e.preventDefault();
+      const input = e.target;
+      const cur = String(value ?? input.value ?? '');
+      if (!cur.includes('.') && onChange) {
+        const nextVal = `${cur}.`;
+        onChange({
+          ...e,
+          target: { ...input, value: nextVal, name: input.name }
+        });
+      }
+    }
+    props.onKeyDown?.(e);
+  };
+
+  const currentLen = typeof value === 'string' ? value.length : 0;
+
   return (
     <div className="w-full">
       {label && (
-        <label htmlFor={id} className="block text-xs font-semibold text-slate-700 uppercase tracking-wider mb-1.5">
-          {label} {required && <span className="text-rose-500">*</span>}
-        </label>
+        <div className="flex items-center justify-between gap-2 mb-1.5">
+          <label
+            htmlFor={id}
+            className="block text-xs font-semibold text-slate-700 uppercase tracking-wider"
+          >
+            {label} {required && <span className="text-rose-500">*</span>}
+          </label>
+          {showCounter && resolvedMaxLength && isTextLike && (
+            <span
+              className={`text-[10px] font-mono ${
+                currentLen >= resolvedMaxLength ? 'text-rose-600 font-bold' : 'text-slate-400'
+              }`}
+            >
+              {currentLen}/{resolvedMaxLength}
+            </span>
+          )}
+        </div>
       )}
       <div className="relative">
         {Icon && (
@@ -29,9 +112,12 @@ export function Input({
         )}
         <input
           id={id}
-          type={type}
+          type={decimal ? 'text' : type}
+          inputMode={isDecimalMode ? 'decimal' : props.inputMode}
           value={value ?? ''}
-          onChange={onChange}
+          onChange={handleChange}
+          onKeyDown={handleKeyDown}
+          maxLength={resolvedMaxLength}
           placeholder={placeholder}
           disabled={disabled}
           required={required}
@@ -48,4 +134,3 @@ export function Input({
 }
 
 export default Input;
-

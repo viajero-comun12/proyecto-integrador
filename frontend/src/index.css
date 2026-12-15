@@ -26,3 +26,42 @@
   }
 }
 
+@keyframes ecoraeeWaveSlide {
+  0% {
+    transform: translateX(0);
+  }
+  100% {
+    transform: translateX(-50%);
+  }
+}
+
+@keyframes ecoraeeChartDraw {
+  from {
+    stroke-dashoffset: 600;
+    opacity: 0.3;
+  }
+  to {
+    stroke-dashoffset: 0;
+    opacity: 1;
+  }
+}
+
+.wave-card-track-front,
+.wave-card-track-back {
+  width: 200%;
+  transition: opacity 500ms ease, transform 500ms ease;
+}
+
+.group:hover .wave-card-track-front {
+  animation: ecoraeeWaveSlide 4.5s linear infinite;
+}
+
+.group:hover .wave-card-track-back {
+  animation: ecoraeeWaveSlide 7s linear infinite reverse;
+}
+
+.ecoraee-chart-line {
+  stroke-dasharray: 600;
+  animation: ecoraeeChartDraw 650ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+

@@ -4,6 +4,8 @@ import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
+import com.zaxxer.hikari.HikariConfig;
+import com.zaxxer.hikari.HikariDataSource;
 
 import java.io.IOException;
 import java.io.OutputStream;
@@ -19,9 +21,7 @@ import java.util.concurrent.Executors;
 public class App {
     private static final Gson gson = new GsonBuilder().serializeNulls().create();
     private static String dbEngine = "sqlite";
-    private static String jdbcUrl = "";
-    private static String dbUser = "";
-    private static String dbPass = "";
+    private static HikariDataSource dataSource;
 
     private static String cleanEnv(String key, String def) {
         String val = System.getenv(key);
@@ -37,9 +37,16 @@ public class App {
 
     private static void initDBConfig() throws Exception {
         String rawUrl = cleanEnv("DATABASE_URL", "");
+        HikariConfig config = new HikariConfig();
+        config.setPoolName("ecoraee-auditoria-pool");
+        config.setConnectionTimeout(5000);
+        config.setConnectionTestQuery("SELECT 1");
+
         if (rawUrl.startsWith("mysql://")) {
             Class.forName("com.mysql.cj.jdbc.Driver");
             URI uri = new URI(rawUrl);
+            String dbUser = "";
+            String dbPass = "";
             String userInfo = uri.getUserInfo();
             if (userInfo != null && userInfo.contains(":")) {
                 String[] parts = userInfo.split(":", 2);
@@ -49,24 +56,40 @@ public class App {
             String host = uri.getHost();
             int port = uri.getPort() > 0 ? uri.getPort() : 3306;
             String dbName = uri.getPath().replaceFirst("^/", "");
-            jdbcUrl = "jdbc:mysql://" + host + ":" + port + "/" + dbName
+            String jdbcUrl = "jdbc:mysql://" + host + ":" + port + "/" + dbName
                     + "?useSSL=false&allowPublicKeyRetrieval=true&connectTimeout=5000&socketTimeout=10000&characterEncoding=UTF-8";
+
+            config.setJdbcUrl(jdbcUrl);
+            config.setUsername(dbUser);
+            config.setPassword(dbPass);
+            config.setMaximumPoolSize(10);
+            config.setMinimumIdle(2);
+            config.setIdleTimeout(300000);
+            config.setMaxLifetime(1200000);
             dbEngine = "mysql";
-            System.out.println("📡 [ms-auditoria-java] Configurado para Amazon RDS MySQL (" + host + ":" + port + "/" + dbName + ")");
+            dataSource = new HikariDataSource(config);
+            System.out.println("📡 [ms-auditoria-java] Pool HikariCP configurado para Amazon RDS MySQL (" + host + ":" + port + "/" + dbName + ")");
         } else {
             Class.forName("org.sqlite.JDBC");
             String sqlitePath = cleanEnv("SQLITE_PATH", "/data/ecoraee.db");
-            jdbcUrl = "jdbc:sqlite:" + sqlitePath;
+            String jdbcUrl = "jdbc:sqlite:" + sqlitePath + "?busy_timeout=10000";
+            config.setJdbcUrl(jdbcUrl);
+            config.setMaximumPoolSize(2);
+            config.setMinimumIdle(1);
             dbEngine = "sqlite";
-            System.out.println("📁 [ms-auditoria-java] Configurado para SQLite compartido (" + sqlitePath + ")");
+            dataSource = new HikariDataSource(config);
+            System.out.println("📁 [ms-auditoria-java] Pool HikariCP configurado para SQLite compartido (" + sqlitePath + ")");
         }
+
+        Runtime.getRuntime().addShutdownHook(new Thread(() -> {
+            if (dataSource != null && !dataSource.isClosed()) {
+                dataSource.close();
+            }
+        }));
     }
 
     private static Connection getConnection() throws SQLException {
-        if ("mysql".equals(dbEngine)) {
-            return DriverManager.getConnection(jdbcUrl, dbUser, dbPass);
-        }
-        return DriverManager.getConnection(jdbcUrl);
+        return dataSource.getConnection();
     }
 
     private static Map<String, String> parseQuery(String query) {
@@ -87,7 +110,8 @@ public class App {
         exchange.getResponseHeaders().set("Content-Type", "application/json; charset=utf-8");
         exchange.getResponseHeaders().set("Access-Control-Allow-Origin", "*");
         exchange.getResponseHeaders().set("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
-        exchange.getResponseHeaders().set("Access-Control-Allow-Headers", "Content-Type, Authorization");
+        exchange.getResponseHeaders().set("Access-Control-Allow-Headers", "Content-Type, Authorization, X-User-Id, X-User-Name, X-Client-City");
+        exchange.getResponseHeaders().set("Access-Control-Expose-Headers", "X-Geo-Warning");
         exchange.getResponseHeaders().set("X-Microservice", "ms-auditoria-java (Java 17)");
 
         byte[] bytes = gson.toJson(body).getBytes(StandardCharsets.UTF_8);
@@ -95,17 +119,53 @@ public class App {
         try (OutputStream os = exchange.getResponseBody()) {
             os.write(bytes);
         }
+
+        String path = exchange.getRequestURI().getPath();
+        if (!"/health".equals(path) || status >= 400) {
+            boolean geoWarn = exchange.getResponseHeaders().getFirst("X-Geo-Warning") != null;
+            Map<String, Object> logEvent = new LinkedHashMap<>();
+            logEvent.put("timestamp", java.time.Instant.now().toString());
+            logEvent.put("level", (status >= 400 || geoWarn) ? "WARN" : "INFO");
+            logEvent.put("service", "ms-auditoria-java");
+            logEvent.put("language", "Java 17 (JDK HttpServer)");
+            logEvent.put("method", exchange.getRequestMethod());
+            logEvent.put("path", path);
+            logEvent.put("status", status);
+            logEvent.put("client_ip", extractClientIp(exchange));
+            String op = exchange.getRequestHeaders().getFirst("X-User-Name");
+            String zn = exchange.getRequestHeaders().getFirst("X-Client-City");
+            logEvent.put("operator", op != null ? op.trim().toLowerCase() : "admin uide");
+            logEvent.put("zone", zn != null ? zn.trim().toLowerCase() : "quito");
+            logEvent.put("geo_warning", geoWarn);
+            System.out.println(gson.toJson(logEvent));
+        }
     }
 
     private static boolean handleOptions(HttpExchange exchange) throws IOException {
         if ("OPTIONS".equalsIgnoreCase(exchange.getRequestMethod())) {
             exchange.getResponseHeaders().set("Access-Control-Allow-Origin", "*");
             exchange.getResponseHeaders().set("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
-            exchange.getResponseHeaders().set("Access-Control-Allow-Headers", "Content-Type, Authorization");
+            exchange.getResponseHeaders().set("Access-Control-Allow-Headers", "Content-Type, Authorization, X-User-Id, X-User-Name, X-Client-City");
+            exchange.getResponseHeaders().set("Access-Control-Expose-Headers", "X-Geo-Warning");
             exchange.sendResponseHeaders(204, -1);
             return true;
         }
         return false;
+    }
+
+    private static String extractClientIp(HttpExchange exchange) {
+        String raw = exchange.getRequestHeaders().getFirst("X-Forwarded-For");
+        if (raw == null || raw.isBlank()) raw = exchange.getRequestHeaders().getFirst("CloudFront-Viewer-Address");
+        if (raw == null || raw.isBlank()) raw = exchange.getRequestHeaders().getFirst("X-Real-IP");
+        if ((raw == null || raw.isBlank()) && exchange.getRemoteAddress() != null) {
+            raw = exchange.getRemoteAddress().getAddress().getHostAddress();
+        }
+        if (raw == null || raw.isBlank()) return "desconocida";
+        if (raw.contains(",")) raw = raw.split(",")[0].trim();
+        if (raw.contains(".") && raw.indexOf(':') > 0 && raw.indexOf(':') == raw.lastIndexOf(':')) {
+            raw = raw.substring(0, raw.indexOf(':'));
+        }
+        return raw.trim();
     }
 
     public static void main(String[] args) throws Exception {
@@ -165,6 +225,68 @@ public class App {
                 health.put("language", "Java 17");
                 sendJson(exchange, 200, health);
                 return;
+            }
+
+            if ("POST".equalsIgnoreCase(exchange.getRequestMethod()) && path.endsWith("/evento")) {
+                try {
+                    String bodyStr = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
+                    @SuppressWarnings("unchecked")
+                    Map<String, Object> body = gson.fromJson(bodyStr, Map.class);
+                    String tabla = body != null && body.get("TablaAfectada") != null ? String.valueOf(body.get("TablaAfectada")).trim() : "Reporte";
+                    String accion = body != null && body.get("AccionRealizada") != null ? String.valueOf(body.get("AccionRealizada")).trim().toUpperCase() : "INSERT";
+                    String detalle = body != null && body.get("Detalle") != null ? String.valueOf(body.get("Detalle")).trim() : "";
+                    if (detalle.isEmpty()) {
+                        sendJson(exchange, 400, Map.of("success", false, "message", "Detalle es obligatorio"));
+                        return;
+                    }
+                    String ip = extractClientIp(exchange);
+                    String userName = exchange.getRequestHeaders().getFirst("X-User-Name");
+                    userName = (userName == null || userName.isBlank()) ? "admin uide" : userName.trim().toLowerCase();
+                    String rawCity = exchange.getRequestHeaders().getFirst("X-Client-City");
+                    final String city = (rawCity == null || rawCity.isBlank()) ? "quito" : rawCity.trim().toLowerCase();
+                    int uid = 1;
+                    try {
+                        String uidHdr = exchange.getRequestHeaders().getFirst("X-User-Id");
+                        if (uidHdr != null && !uidHdr.isBlank()) uid = Integer.parseInt(uidHdr.trim());
+                    } catch (NumberFormatException ignored) {}
+
+                    String allowed = cleanEnv("ALLOWED_CITIES", "quito,cumbayá,cumbaya,campus uide,planta norte,planta sur,centro valle").toLowerCase();
+                    boolean cityOk = Arrays.stream(allowed.split(",")).map(String::trim).anyMatch(c -> c.equals(city));
+                    String ipL = ip.toLowerCase();
+                    String extraIps = cleanEnv("ALLOWED_IP_PREFIXES", "").toLowerCase();
+                    boolean extraIpOk = !extraIps.isBlank() && Arrays.stream(extraIps.split(","))
+                            .map(String::trim)
+                            .filter(s -> !s.isEmpty())
+                            .anyMatch(ipL::startsWith);
+                    boolean ipOk = extraIpOk || ipL.startsWith("127.") || ipL.startsWith("::1") || ipL.startsWith("10.") || ipL.startsWith("172.") || ipL.startsWith("192.168.") || ipL.startsWith("localhost");
+                    List<String> reasons = new ArrayList<>();
+                    if (!cityOk) reasons.add("ciudad '" + city + "' fuera de zona designada");
+                    if (!ipOk) reasons.add("ip externa '" + ip + "' fuera de red autorizada");
+
+                    String meta = "[ip: " + ip + " | operador: " + userName + " | zona: " + city + "]";
+                    String fullDetail = detalle + " " + meta;
+                    if (!reasons.isEmpty()) {
+                        String warn = "ADVERTENCIA FUERA DE ZONA: " + String.join(", ", reasons);
+                        fullDetail += " [" + warn + "]";
+                        exchange.getResponseHeaders().set("X-Geo-Warning", warn);
+                    }
+
+                    String tsExpr = "mysql".equals(dbEngine) ? "CURRENT_TIMESTAMP" : "datetime('now', 'localtime')";
+                    String insSql = "INSERT INTO Auditoria (IDUsuario, TablaAfectada, AccionRealizada, FechaHora, Detalle) VALUES (?, ?, ?, " + tsExpr + ", ?)";
+                    try (Connection conn = getConnection();
+                         PreparedStatement ps = conn.prepareStatement(insSql)) {
+                        ps.setInt(1, uid);
+                        ps.setString(2, tabla.length() > 60 ? tabla.substring(0, 60) : tabla);
+                        ps.setString(3, accion.length() > 20 ? accion.substring(0, 20) : accion);
+                        ps.setString(4, fullDetail);
+                        ps.executeUpdate();
+                    }
+                    sendJson(exchange, 201, Map.of("success", true, "microservice", "ms-auditoria-java", "ip", ip, "message", "Evento registrado en auditoría"));
+                    return;
+                } catch (Exception e) {
+                    sendJson(exchange, 500, Map.of("success", false, "message", "Error registrando evento (Java): " + e.getMessage()));
+                    return;
+                }
             }
 
             Map<String, String> q = parseQuery(exchange.getRequestURI().getRawQuery());

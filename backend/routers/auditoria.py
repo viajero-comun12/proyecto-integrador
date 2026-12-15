@@ -1,8 +1,34 @@
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, HTTPException, Query, status
+from pydantic import BaseModel
 from typing import Optional
 from db import database as db
 
 router = APIRouter(prefix="/auditoria", tags=["Auditoría"])
+
+
+class AuditoriaEventoCreate(BaseModel):
+    TablaAfectada: Optional[str] = "Reporte"
+    AccionRealizada: Optional[str] = "INSERT"
+    Detalle: str
+
+
+@router.post("/evento", status_code=status.HTTP_201_CREATED)
+def registrar_evento_auditoria(item: AuditoriaEventoCreate):
+    """Registra eventos de reportes, exportaciones o avances del proyecto con IP y operador."""
+    try:
+        detalle = (item.Detalle or "").strip()
+        if not detalle:
+            raise HTTPException(status_code=400, detail={"success": False, "message": "Detalle es obligatorio"})
+        accion = (item.AccionRealizada or "INSERT").strip().upper()
+        if accion not in ("INSERT", "UPDATE", "DELETE", "EXPORT", "REPORT"):
+            accion = "INSERT"
+        tabla = (item.TablaAfectada or "Reporte").strip()[:60]
+        db.log_audit(None, tabla, accion, detalle)
+        return {"success": True, "message": "Evento registrado en auditoría"}
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail={"success": False, "message": str(e)})
 
 @router.get("")
 @router.get("/")

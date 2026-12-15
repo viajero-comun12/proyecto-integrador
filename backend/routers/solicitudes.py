@@ -7,9 +7,29 @@ from db import database as db
 
 router = APIRouter(prefix="/solicitudes", tags=["Solicitudes"])
 
+_CANONICAL_ESTADOS = {
+    "pendiente": "Pendiente",
+    "en proceso": "En Recolección",
+    "en recoleccion": "En Recolección",
+    "en recolección": "En Recolección",
+    "recepcionada": "Recepcionada",
+    "completada": "Completada",
+    "cancelada": "Cancelada",
+}
+
+
+def _canonical_estado(val: Optional[str]) -> Optional[str]:
+    if val is None:
+        return None
+    cleaned = val.strip()
+    if not cleaned:
+        return None
+    return _CANONICAL_ESTADOS.get(cleaned.lower(), cleaned.capitalize())
+
 class SolicitudCreate(BaseModel):
     IDUsuario: Optional[int] = 1
     IDCentro: int
+    IDDispositivo: Optional[int] = None
     Estado: Optional[str] = "Pendiente"
     CrearRecoleccion: Optional[bool] = False
     FechaProgramada: Optional[str] = None
@@ -20,6 +40,7 @@ class SolicitudCreate(BaseModel):
 class SolicitudUpdate(BaseModel):
     Estado: Optional[str] = None
     IDCentro: Optional[int] = None
+    IDDispositivo: Optional[int] = None
 
 @router.get("")
 @router.get("/")
@@ -37,16 +58,35 @@ def get_solicitudes(estado: Optional[str] = None):
                 s.IDCentro,
                 c.Nombre as NombreCentro,
                 c.Direccion as DireccionCentro,
+                s.IDDispositivo,
+                d.UUID as DispositivoUUID,
+                d.NumeroSerie as DispositivoSerie,
+                d.Clasificacion as DispositivoClasificacion,
+                d.PesoKg as DispositivoPesoKg,
+                d.ImagenURL as DispositivoImagen,
+                m_brand.NombreMarca as DispositivoMarca,
+                cat.NombreCategoria as DispositivoCategoria,
+                cond.NombreCondicion as DispositivoCondicion,
+                lote.CodigoLote as DispositivoLote,
                 (SELECT COUNT(*) FROM Movimiento m WHERE m.IDSolicitud = s.IDSolicitud) as TotalMovimientos
             FROM Solicitud s
             JOIN Usuario u ON s.IDUsuario = u.IDUsuario
             JOIN Centro c ON s.IDCentro = c.IDCentro
+            LEFT JOIN Dispositivo d ON s.IDDispositivo = d.IDDispositivo
+            LEFT JOIN Marca m_brand ON d.IDMarca = m_brand.IDMarca
+            LEFT JOIN Categoria cat ON d.IDCategoria = cat.IDCategoria
+            LEFT JOIN Condicion cond ON d.IDCondicion = cond.IDCondicion
+            LEFT JOIN Lote lote ON d.IDLote = lote.IDLote
             WHERE 1=1
         """
         params = []
         if estado:
-            sql += " AND s.Estado = ?"
-            params.append(estado)
+            canon = _canonical_estado(estado)
+            if canon == "En Recolección":
+                sql += " AND LOWER(s.Estado) IN ('en recolección', 'en recoleccion', 'en proceso')"
+            else:
+                sql += " AND LOWER(s.Estado) = LOWER(?)"
+                params.append(canon or estado)
         sql += " ORDER BY s.IDSolicitud DESC"
 
         solicitudes = db.query_all(sql, tuple(params))
@@ -63,10 +103,24 @@ def get_solicitud_by_id(id: str):
                 u.Nombre as NombreUsuario,
                 u.Correo as CorreoUsuario,
                 c.Nombre as NombreCentro,
-                c.Direccion as DireccionCentro
+                c.Direccion as DireccionCentro,
+                d.UUID as DispositivoUUID,
+                d.NumeroSerie as DispositivoSerie,
+                d.Clasificacion as DispositivoClasificacion,
+                d.PesoKg as DispositivoPesoKg,
+                d.ImagenURL as DispositivoImagen,
+                m_brand.NombreMarca as DispositivoMarca,
+                cat.NombreCategoria as DispositivoCategoria,
+                cond.NombreCondicion as DispositivoCondicion,
+                lote.CodigoLote as DispositivoLote
             FROM Solicitud s
             JOIN Usuario u ON s.IDUsuario = u.IDUsuario
             JOIN Centro c ON s.IDCentro = c.IDCentro
+            LEFT JOIN Dispositivo d ON s.IDDispositivo = d.IDDispositivo
+            LEFT JOIN Marca m_brand ON d.IDMarca = m_brand.IDMarca
+            LEFT JOIN Categoria cat ON d.IDCategoria = cat.IDCategoria
+            LEFT JOIN Condicion cond ON d.IDCondicion = cond.IDCondicion
+            LEFT JOIN Lote lote ON d.IDLote = lote.IDLote
             WHERE s.IDSolicitud = ? OR s.UUID = ?
         """, (int(id) if id.isdigit() else -1, id))
 
@@ -109,14 +163,25 @@ def create_solicitud(item: SolicitudCreate):
         if not item.IDCentro:
             raise HTTPException(status_code=400, detail={"success": False, "message": "Debe especificar el Centro que atenderá la solicitud"})
 
+        estado_inicial = _canonical_estado(item.Estado) or "Pendiente"
         sol_uuid = str(uuid.uuid4())
+        disp_id = item.IDDispositivo if (item.IDDispositivo and item.IDDispositivo > 0) else None
         new_solicitud_id = db.execute(
             """
-            INSERT INTO Solicitud (UUID, IDUsuario, IDCentro, Estado)
-            VALUES (?, ?, ?, ?)
+            INSERT INTO Solicitud (UUID, IDUsuario, IDCentro, IDDispositivo, Estado)
+            VALUES (?, ?, ?, ?, ?)
             """,
-            (sol_uuid, item.IDUsuario or 1, item.IDCentro, item.Estado or "Pendiente")
+            (sol_uuid, item.IDUsuario or 1, item.IDCentro, disp_id, estado_inicial)
         )
+
+        if disp_id:
+            try:
+                db.execute(
+                    "INSERT INTO Estado (IDDispositivo, Estado) VALUES (?, ?)",
+                    (disp_id, f"Solicitud de Retiro #{new_solicitud_id} ({estado_inicial})")
+                )
+            except Exception:
+                pass
 
         if item.CrearRecoleccion and item.DireccionRecoleccion and item.NombreTransportista:
             mov_uuid = str(uuid.uuid4())
@@ -152,19 +217,70 @@ def update_solicitud(id: int, item: SolicitudUpdate):
         if not current:
             raise HTTPException(status_code=404, detail={"success": False, "message": "Solicitud no encontrada"})
 
+        estado_canon = _canonical_estado(item.Estado)
+        new_disp_id = item.IDDispositivo if (item.IDDispositivo is not None and item.IDDispositivo > 0) else None
+
         db.execute(
             """
             UPDATE Solicitud SET
                 Estado = COALESCE(?, Estado),
-                IDCentro = COALESCE(?, IDCentro)
+                IDCentro = COALESCE(?, IDCentro),
+                IDDispositivo = COALESCE(?, IDDispositivo)
             WHERE IDSolicitud = ?
             """,
-            (item.Estado, item.IDCentro, id)
+            (estado_canon, item.IDCentro, new_disp_id, id)
         )
 
-        db.log_audit(1, "Solicitud", "UPDATE", f"Actualización de Solicitud #{id}: Estado -> {item.Estado}")
+        effective_disp_id = new_disp_id or current.get("IDDispositivo")
+        effective_centro_id = item.IDCentro or current.get("IDCentro")
 
-        if item.Estado == "Completada":
+        # Si avanza manualmente a En Recolección y no tiene movimiento de recolección, registrarlo
+        if estado_canon == "En Recolección":
+            has_rec = db.query_one(
+                "SELECT IDMovimiento FROM Movimiento WHERE IDSolicitud = ? AND LOWER(Tipo) IN ('recolección', 'recoleccion')",
+                (id,)
+            )
+            if not has_rec:
+                mov_id = db.execute(
+                    "INSERT INTO Movimiento (UUID, IDSolicitud, Tipo) VALUES (?, ?, 'Recolección')",
+                    (str(uuid.uuid4()), id)
+                )
+                db.execute(
+                    "INSERT INTO Recoleccion (IDMovimiento, FechaProgramada, DireccionRecoleccion, NombreTransportista, Observaciones) VALUES (?, ?, ?, ?, ?)",
+                    (mov_id, date.today().isoformat(), "Retiro programado Quito", "EcoLogística UIDE", "Avance manual de recolección")
+                )
+
+        # Si avanza manualmente a Recepcionada y no tiene ese movimiento, registrarlo
+        if estado_canon == "Recepcionada":
+            has_recep = db.query_one(
+                "SELECT IDMovimiento FROM Movimiento WHERE IDSolicitud = ? AND LOWER(Tipo) IN ('recepción', 'recepcion')",
+                (id,)
+            )
+            if not has_recep:
+                mov_id = db.execute(
+                    "INSERT INTO Movimiento (UUID, IDSolicitud, Tipo) VALUES (?, ?, 'Recepción')",
+                    (str(uuid.uuid4()), id)
+                )
+                db.execute("INSERT INTO Recepcion (IDMovimiento) VALUES (?)", (mov_id,))
+
+        # Sincronizar trazabilidad en el Dispositivo vinculado
+        if effective_disp_id and estado_canon:
+            try:
+                db.execute(
+                    "INSERT INTO Estado (IDDispositivo, Estado) VALUES (?, ?)",
+                    (effective_disp_id, f"Logística #{id}: {estado_canon}")
+                )
+                if estado_canon in ("Recepcionada", "Completada") and effective_centro_id:
+                    db.execute(
+                        "UPDATE Dispositivo SET IDCentro = ? WHERE IDDispositivo = ?",
+                        (effective_centro_id, effective_disp_id)
+                    )
+            except Exception:
+                pass
+
+        db.log_audit(1, "Solicitud", "UPDATE", f"Actualización de Solicitud #{id}: Estado -> {estado_canon or current['Estado']}")
+
+        if estado_canon == "Completada":
             try:
                 from services.sns_service import publish_raee_event
                 publish_raee_event(
@@ -177,7 +293,7 @@ def update_solicitud(id: int, item: SolicitudUpdate):
                 pass
 
         updated = db.query_one("SELECT * FROM Solicitud WHERE IDSolicitud = ?", (id,))
-        return {"success": True, "message": "Solicitud actualizada", "data": updated}
+        return {"success": True, "message": f"Solicitud actualizada a {estado_canon or current['Estado']}", "data": updated}
     except HTTPException:
         raise
     except Exception as e:

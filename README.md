@@ -155,11 +155,12 @@ python test_fastapi.py
 
 Para cumplir con arquitecturas cloud empresariales desacopladas, el backend puede ejecutarse como un ecosistema de microservicios independientes:
 
-1. **Microservicio 1 — Trazabilidad & Dispositivos RAEE** (Puerto `5001`): Custodia, ciclo de vida, estados y UUIDs.
-2. **Microservicio 2 — Logística, Rutas & Dijkstra** (Puerto `5002`): Solicitudes, recolección y algoritmo Dijkstra con privacidad.
-3. **Microservicio 3 — Evidencias S3 & Alertas SNS** (Puerto `5003`): Subida de diagnósticos a AWS S3 y alertas críticas a AWS SNS.
-4. **Microservicio 4 — Auditoría & Analytics** (Puerto `5004`): Indicadores de economía circular y logs inmutables.
-5. **API Gateway / Proxy Unificado** (Puerto `5000`): Entrada única centralizada para el frontend.
+1. **API Gateway Resiliente (Nginx)** (Puerto `5000`): Entrada única centralizada con aislamiento de fallos para el frontend.
+2. **ms-core-python (Python / FastAPI)** (Puerto `5001`): Dispositivos, solicitudes, evaluaciones, evidencias S3, alertas SNS y dashboard con caché Redis.
+3. **ms-dijkstra-go (Go 1.22)** (Puerto `5002`): Topología de red logística, escenarios, simulación de flujo y algoritmo Dijkstra.
+4. **ms-centros-node (Node.js 20 / Express)** (Puerto `5003`): Centros de acopio, capacidades, destinos y ocupación.
+5. **ms-auditoria-java (Java 17 + HikariCP)** (Puerto `5004`): Registro inmutable de auditoría y cumplimiento.
+6. **redis-cache (Redis 7)** (Puerto `6379`): Caché en memoria (emulador local de Amazon ElastiCache).
 
 Para arrancar el ecosistema completo en un solo clic:
 ```cmd
@@ -167,7 +168,7 @@ start_microservices.bat
 ```
 O con Docker Compose:
 ```bash
-docker compose -f docker-compose.microservices.yml up
+docker compose up --build -d
 ```
 
 ---

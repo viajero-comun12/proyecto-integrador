@@ -12,6 +12,7 @@ import {
   Server
 } from 'lucide-react';
 import { getBaseUrl, setBaseUrl } from '../../services/api';
+import { getClientOriginMeta } from '../../services/inputNormalizer';
 import Modal from '../moleculas/Modal';
 import Button from '../atomos/Button';
 import Input from '../atomos/Input';
@@ -24,6 +25,8 @@ export function Navbar({ onToggleSidebar, isSidebarOpen = false, activeAlertsCou
   const [diagLoading, setDiagLoading] = useState(false);
   const [testing, setTesting] = useState(false);
   const [testResult, setTestResult] = useState(null);
+  const [meshLoading, setMeshLoading] = useState(false);
+  const [meshResult, setMeshResult] = useState(null);
 
   useEffect(() => {
     setApiUrl(getBaseUrl());
@@ -66,8 +69,34 @@ export function Navbar({ onToggleSidebar, isSidebarOpen = false, activeAlertsCou
     const current = getBaseUrl();
     setApiUrl(current);
     setTestResult(null);
+    setMeshResult(null);
     setIsConfigOpen(true);
     loadDiagnostics(current);
+  };
+
+  const handleRunMeshTest = async () => {
+    const base = (apiUrl || getBaseUrl()).trim().replace(/\/+$/, '');
+    try {
+      setMeshLoading(true);
+      const originMeta = getClientOriginMeta();
+      const res = await fetch(`${base}/microservices/mesh-test`, {
+        headers: {
+          'X-User-Id': String(originMeta.userId || 1),
+          'X-User-Name': originMeta.userName || 'admin uide',
+          'X-Client-City': originMeta.city || 'quito',
+        },
+      });
+      if (res.ok) {
+        const data = await res.json();
+        setMeshResult(data);
+      } else {
+        setMeshResult({ error: `HTTP ${res.status}` });
+      }
+    } catch (e) {
+      setMeshResult({ error: e.message });
+    } finally {
+      setMeshLoading(false);
+    }
   };
 
   const handleTestConnection = async () => {
@@ -413,11 +442,21 @@ export function Navbar({ onToggleSidebar, isSidebarOpen = false, activeAlertsCou
                   <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5">
                     <span className="font-bold text-[#002d72] flex items-center gap-1.5">
                       <Server className="w-4 h-4 shrink-0" />
-                      Microservicios Políglotas (Aislamiento de Fallos Docker)
+                      Microservicios Políglotas (ECS Fargate / Docker)
                     </span>
-                    <span className="text-[10px] font-mono font-bold text-[#002d72]">
-                      {diagnostics.microservices.filter(m => m.status === 'UP').length}/{diagnostics.microservices.length} activos
-                    </span>
+                    <div className="flex items-center gap-2">
+                      <span className="text-[10px] font-mono font-bold text-[#002d72]">
+                        {diagnostics.microservices.filter(m => m.status === 'UP').length}/{diagnostics.microservices.length} activos
+                      </span>
+                      <button
+                        type="button"
+                        onClick={handleRunMeshTest}
+                        disabled={meshLoading}
+                        className="px-2.5 py-1 rounded-lg bg-[#910048] hover:bg-[#720038] text-white text-[10px] font-bold transition-colors cursor-pointer disabled:opacity-60"
+                      >
+                        {meshLoading ? 'Orquestando...' : 'Probar Mesh Inter-Servicios'}
+                      </button>
+                    </div>
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                     {diagnostics.microservices.map((ms) => (
@@ -431,6 +470,7 @@ export function Navbar({ onToggleSidebar, isSidebarOpen = false, activeAlertsCou
                           <p className="font-bold text-slate-900 text-xs truncate">{ms.name}</p>
                           <p className="font-mono text-[10px] text-[#910048] font-semibold">
                             {ms.language} · :{ms.port}
+                            {ms.latency_ms != null && ` · ${ms.latency_ms} ms`}
                           </p>
                           <p className="text-[10px] text-slate-500 mt-0.5 line-clamp-1">{ms.domain}</p>
                         </div>
@@ -444,6 +484,59 @@ export function Navbar({ onToggleSidebar, isSidebarOpen = false, activeAlertsCou
                       </div>
                     ))}
                   </div>
+
+                  {meshResult && (
+                    <div className="mt-3 pt-3 border-t border-[#002d72]/15 space-y-2">
+                      {meshResult.error ? (
+                        <p className="text-[11px] font-semibold text-rose-700">
+                          Error ejecutando prueba de comunicación: {meshResult.error}
+                        </p>
+                      ) : (
+                        <>
+                          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                            <span className="font-extrabold text-[#002d72]">
+                              Orquestación distribuida (Python → Node → Go → Java) · IP {meshResult.caller_ip}
+                            </span>
+                            <span className="font-mono font-bold text-[#910048]">
+                              {meshResult.services_healthy} OK · {meshResult.total_latency_ms} ms total
+                            </span>
+                          </div>
+                          <div className="space-y-1.5">
+                            {(meshResult.hops || []).map((hop) => (
+                              <div
+                                key={hop.step}
+                                className={`px-2.5 py-1.5 rounded-lg border text-[11px] flex flex-wrap items-center justify-between gap-2 ${
+                                  hop.status === 'OK'
+                                    ? 'bg-white border-emerald-200 text-slate-800'
+                                    : 'bg-amber-50 border-amber-300 text-amber-950'
+                                }`}
+                              >
+                                <div className="min-w-0">
+                                  <span className="font-mono font-bold text-[#002d72]">
+                                    #{hop.step} {hop.service}
+                                  </span>{' '}
+                                  <span className="text-slate-500">({hop.endpoint})</span>
+                                  <p className="text-[10px] text-slate-600">{hop.summary}</p>
+                                </div>
+                                <div className="flex items-center gap-1.5 shrink-0 font-mono text-[10px]">
+                                  <span className="text-slate-500">{hop.latency_ms} ms</span>
+                                  <span
+                                    className={`px-1.5 py-0.5 rounded font-bold ${
+                                      hop.status === 'OK'
+                                        ? 'bg-emerald-100 text-emerald-800'
+                                        : 'bg-amber-200 text-amber-900'
+                                    }`}
+                                  >
+                                    CB: {hop.circuit_breaker}
+                                  </span>
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        </>
+                      )}
+                    </div>
+                  )}
                 </div>
               )}
             </div>

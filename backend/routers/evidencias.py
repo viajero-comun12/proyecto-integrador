@@ -1,6 +1,7 @@
 from fastapi import APIRouter, UploadFile, File, HTTPException, Form
 from typing import Optional
 from services import s3_service
+from db import database as db
 
 router = APIRouter(prefix="/evidencias", tags=["Evidencias AWS S3"])
 
@@ -30,6 +31,15 @@ async def upload_evidencia(
             f"Archivo subido correctamente a Amazon S3 (bucket: {result['bucket']})"
             if is_s3
             else f"Guardado en respaldo local del servidor (S3 no disponible: {result['warning']})"
+        )
+
+        # Registrar trazabilidad con IP, operador y zona en Auditoria
+        destino_log = f"S3 ({result['bucket']})" if is_s3 else "almacenamiento local"
+        db.log_audit(
+            None,
+            "Evidencia",
+            "INSERT",
+            f"Carga de archivo '{file.filename}' ({tipo}) en {destino_log} [{len(content)} bytes]"
         )
 
         return {

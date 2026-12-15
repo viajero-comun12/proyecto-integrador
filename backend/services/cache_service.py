@@ -4,6 +4,8 @@ from urllib.parse import urlparse
 from typing import Any, Optional, Dict
 
 _stats = {"hits": 0, "misses": 0}
+_client = None
+_client_url = ""
 
 
 def _clean_env(name: str, default: str = "") -> str:
@@ -16,17 +18,23 @@ def get_redis_url() -> str:
 
 
 def _get_client():
+    global _client, _client_url
     url = get_redis_url()
     if not url:
         return None
+    if _client is not None and _client_url == url:
+        return _client
     try:
         import redis
-        return redis.from_url(
+        _client = redis.from_url(
             url,
             socket_connect_timeout=1.5,
             socket_timeout=1.5,
             decode_responses=True,
+            max_connections=20,
         )
+        _client_url = url
+        return _client
     except Exception:
         return None
 

@@ -1,0 +1,46 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "CloudWatchLogsScopedToEcoRAEELambda",
+      "Effect": "Allow",
+      "Action": [
+        "logs:CreateLogGroup",
+        "logs:CreateLogStream",
+        "logs:PutLogEvents"
+      ],
+      "Resource": "arn:aws:logs:us-east-1:839670623818:log-group:/aws/lambda/ecoraee-event-processor:*"
+    },
+    {
+      "Sid": "S3WriteAuditReceiptsOnly",
+      "Effect": "Allow",
+      "Action": [
+        "s3:PutObject"
+      ],
+      "Resource": "arn:aws:s3:::ecoraee-evidencias-bucket-ka1/audit-lambda-logs/*"
+    },
+    {
+      "Sid": "S3ListAuditPrefixOnly",
+      "Effect": "Allow",
+      "Action": [
+        "s3:ListBucket"
+      ],
+      "Resource": "arn:aws:s3:::ecoraee-evidencias-bucket-ka1",
+      "Condition": {
+        "StringLike": {
+          "s3:prefix": [
+            "audit-lambda-logs/*"
+          ]
+        }
+      }
+    },
+    {
+      "Sid": "S3ReadEvidencesMetadataOnly",
+      "Effect": "Allow",
+      "Action": [
+        "s3:GetObject"
+      ],
+      "Resource": "arn:aws:s3:::ecoraee-evidencias-bucket-ka1/evidencias/*"
+    }
+  ]
+}

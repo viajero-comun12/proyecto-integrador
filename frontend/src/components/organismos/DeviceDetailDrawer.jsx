@@ -3,7 +3,8 @@ import Modal from '../moleculas/Modal';
 import StatusBadge from '../moleculas/StatusBadge';
 import Button from '../atomos/Button';
 import Input from '../atomos/Input';
-import { Clock, ShieldCheck, Wrench, MapPin, Tag, PlusCircle } from 'lucide-react';
+import { Clock, Wrench, MapPin, PlusCircle, Camera, ExternalLink, Scale } from 'lucide-react';
+import { resolveMediaUrl } from '../../services/dispositivoService';
 
 export function DeviceDetailDrawer({
   isOpen,
@@ -29,6 +30,8 @@ export function DeviceDetailDrawer({
     }
   };
 
+  const imageSrc = resolveMediaUrl(device.ImagenURL);
+
   return (
     <Modal
       isOpen={isOpen}
@@ -43,6 +46,46 @@ export function DeviceDetailDrawer({
       }
     >
       <div className="space-y-6">
+        {/* Fotografía de Evidencia en Grande */}
+        {imageSrc ? (
+          <div className="relative overflow-hidden rounded-2xl border border-slate-200 bg-[#001d4a] p-3 shadow-sm">
+            <div className="flex items-center justify-between gap-2 mb-2 px-1">
+              <span className="inline-flex items-center gap-1.5 text-[11px] font-extrabold text-[#EAAA00] uppercase tracking-wider">
+                <Camera className="w-3.5 h-3.5" />
+                Evidencia Fotográfica del Dispositivo
+              </span>
+              <a
+                href={imageSrc}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1 text-[11px] font-bold text-white/85 hover:text-[#EAAA00] transition-colors"
+              >
+                Abrir tamaño completo
+                <ExternalLink className="w-3 h-3" />
+              </a>
+            </div>
+            <div className="rounded-xl bg-black/35 overflow-hidden flex items-center justify-center max-h-72">
+              <img
+                src={imageSrc}
+                alt={`Evidencia de ${device.NumeroSerie}`}
+                className="max-h-72 w-auto object-contain"
+              />
+            </div>
+          </div>
+        ) : (
+          <div className="rounded-2xl border border-dashed border-slate-200 bg-slate-50/70 p-4 flex items-center gap-3 text-xs text-slate-500">
+            <div className="w-10 h-10 rounded-xl bg-slate-200/70 text-slate-400 flex items-center justify-center shrink-0">
+              <Camera className="w-5 h-5" />
+            </div>
+            <div>
+              <p className="font-bold text-slate-700">Sin fotografía de evidencia adjunta</p>
+              <p className="text-[11px] text-slate-500">
+                Puedes subir una foto editando este dispositivo desde el botón de lápiz.
+              </p>
+            </div>
+          </div>
+        )}
+
         {/* Identificador Único Universal (UUID) */}
         {device.UUID && (
           <div className="p-3 rounded-xl bg-slate-900 text-white flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 text-xs">
@@ -80,6 +123,14 @@ export function DeviceDetailDrawer({
             <span className="text-slate-400 font-medium">Centro Actual:</span>
             <p className="font-semibold text-slate-800 text-sm">{device.NombreCentro}</p>
           </div>
+          {device.PesoKg > 0 && (
+            <div>
+              <span className="text-slate-400 font-medium flex items-center gap-1">
+                <Scale className="w-3 h-3" /> Peso Registrado:
+              </span>
+              <p className="font-bold text-[#910048] text-sm font-mono">{Number(device.PesoKg).toFixed(2)} kg</p>
+            </div>
+          )}
         </div>
 
         {/* Ubicación Física en Inventario */}
