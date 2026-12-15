@@ -24,6 +24,9 @@ export const inventarioService = {
   create: async (data) => {
     return await api.post('/inventario', data);
   },
+  update: async (id, data) => {
+    return await api.put(`/inventario/${id}`, data);
+  },
   delete: async (id) => {
     return await api.delete(`/inventario/${id}`);
   },
@@ -85,6 +88,9 @@ export const auditoriaService = {
   getAll: async (params = {}) => {
     const res = await api.get('/auditoria', params);
     return res.data;
+  },
+  registrarEvento: async (payload) => {
+    return await api.post('/auditoria/evento', payload);
   }
 };
 

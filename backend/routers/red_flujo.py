@@ -89,10 +89,27 @@ def get_escenarios():
 @router.get("/nodos")
 def get_nodos():
     try:
+        try:
+            db.execute("""
+                INSERT INTO Nodo (TipoNodo, IDCentro)
+                SELECT CASE WHEN c.IDDestino IS NOT NULL THEN 'Destino' ELSE 'Intermedio' END, c.IDCentro
+                FROM Centro c
+                WHERE NOT EXISTS (SELECT 1 FROM Nodo n WHERE n.IDCentro = c.IDCentro)
+            """)
+        except Exception:
+            pass
         nodos = db.query_all("""
-            SELECT n.IDNodo, n.TipoNodo, n.IDCentro, c.Nombre as CentroNombre, c.Direccion
+            SELECT
+                n.IDNodo,
+                n.TipoNodo,
+                n.IDCentro,
+                c.Nombre as CentroNombre,
+                c.Direccion,
+                COALESCE(c.Latitud, u.Latitud) as Latitud,
+                COALESCE(c.Longitud, u.Longitud) as Longitud
             FROM Nodo n
             JOIN Centro c ON n.IDCentro = c.IDCentro
+            LEFT JOIN Ubicacion u ON c.IDUbicacion = u.IDUbicacion
             ORDER BY n.IDNodo ASC
         """)
         return {"success": True, "data": nodos}
@@ -202,15 +219,38 @@ def simular_flujo(id: int):
         if not escenario:
             raise HTTPException(status_code=404, detail={"success": False, "message": "Escenario no encontrado"})
 
-        aristas = db.query_all("SELECT CapacidadFlujo FROM Arista WHERE IDEscenario = ?", (id,))
+        import math
+        aristas = db.query_all(
+            "SELECT COALESCE(CapacidadFlujo, 0) as CapacidadFlujo, COALESCE(DistanciaKM, 15.0) as DistanciaKM, COALESCE(CostoUnitario, 2.5) as CostoUnitario FROM Arista WHERE IDEscenario = ?",
+            (id,)
+        )
+
+        factor_util = 0.72
+        cap_camion = 1500.0
+        flujo_max = 0.0
+        costo_min = 0.0
+        total_viajes = 0
+        total_dist_km = 0.0
 
         if aristas:
-            total_cap = sum(a["CapacidadFlujo"] or 0 for a in aristas)
-            flujo_max = round(total_cap * 0.72, 2)
+            for a in aristas:
+                cap = float(a.get("CapacidadFlujo") or 1500.0)
+                dist = float(a.get("DistanciaKM") or 15.0)
+                cu = float(a.get("CostoUnitario") or 2.5)
+                flujo_arista = cap * factor_util
+                viajes_arista = max(1, math.ceil(flujo_arista / cap_camion))
+                flujo_max += flujo_arista
+                costo_min += viajes_arista * (dist * cu)
+                total_viajes += viajes_arista
+                total_dist_km += dist
+            flujo_max = round(flujo_max, 2)
+            costo_min = round(costo_min, 2)
+            total_dist_km = round(total_dist_km, 2)
         else:
-            flujo_max = 3500.0
-
-        costo_min = round(flujo_max * 2.68, 2)
+            flujo_max = 2500.0
+            total_viajes = 2
+            total_dist_km = 15.0
+            costo_min = 75.0
 
         existing = db.query_one("SELECT IDResultado FROM ResultadoFlujo WHERE IDEscenario = ?", (id,))
         if existing:
@@ -225,12 +265,20 @@ def simular_flujo(id: int):
             )
 
         db.execute("UPDATE EscenarioRed SET FechaSimulacion = datetime('now', 'localtime') WHERE IDEscenario = ?", (id,))
-        db.log_audit(1, "ResultadoFlujo", "UPDATE", f"Simulación de flujo ejecutada para Escenario #{id}: FlujoMax={flujo_max}")
+        db.log_audit(1, "ResultadoFlujo", "UPDATE", f"Simulación de flujo ejecutada para Escenario #{id}: FlujoMax={flujo_max} kg, CostoMin=${costo_min} USD ({total_viajes} viajes)")
 
-        result = db.query_one("SELECT * FROM ResultadoFlujo WHERE IDEscenario = ?", (id,))
+        result = db.query_one("SELECT * FROM ResultadoFlujo WHERE IDEscenario = ?", (id,)) or {}
+        result["desglose"] = {
+            "num_aristas": len(aristas),
+            "distancia_total_km": total_dist_km,
+            "viajes_estimados": total_viajes,
+            "capacidad_camion_kg": cap_camion,
+            "factor_utilizacion": factor_util,
+            "formula": "Σ [ ceil((Capacidad × 0.72) / 1500 kg) × (DistanciaKM × CostoUnitario $/km) ]",
+        }
         return {
             "success": True,
-            "message": "Simulación de flujo máximo ejecutada con éxito",
+            "message": f"Simulación ejecutada: {flujo_max:.0f} kg en {total_viajes} viajes (${costo_min:.2f} USD)",
             "data": result
         }
     except HTTPException:

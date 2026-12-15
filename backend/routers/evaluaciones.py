@@ -41,6 +41,7 @@ def get_evaluaciones():
                 e.IDDispositivo,
                 d.NumeroSerie,
                 d.Clasificacion,
+                d.ImagenURL as ImagenDispositivo,
                 c.NombreCategoria,
                 m.NombreMarca
             FROM EvaluacionTecnica e
@@ -79,6 +80,7 @@ def get_evaluacion_by_id(id: str):
                 u.Nombre as NombreEvaluador,
                 d.NumeroSerie,
                 d.Clasificacion,
+                d.ImagenURL as ImagenDispositivo,
                 c.NombreCategoria,
                 m.NombreMarca
             FROM EvaluacionTecnica e
@@ -119,19 +121,30 @@ def create_evaluacion(item: EvaluacionCreate):
             (eval_uuid, item.IDUsuario or 3, item.IDDispositivo, fecha_val, item.Diagnostico.strip(), float(item.CostoEstimado or 0.0))
         )
 
+        first_image_url = None
         if item.Evidencias:
             for ev in item.Evidencias:
                 if ev.RutaURL_S3 and ev.RutaURL_S3.strip():
+                    url_clean = ev.RutaURL_S3.strip()
+                    tipo_clean = ev.Tipo or "Fotografía de Diagnóstico"
                     ev_uuid = str(uuid.uuid4())
                     db.execute(
                         """
                         INSERT INTO Evidencia (UUID, IDEvaluacion, RutaURL_S3, Tipo)
                         VALUES (?, ?, ?, ?)
                         """,
-                        (ev_uuid, new_eval_id, ev.RutaURL_S3.strip(), ev.Tipo or "Fotografía de Diagnóstico")
+                        (ev_uuid, new_eval_id, url_clean, tipo_clean)
                     )
+                    if not first_image_url and not url_clean.lower().endswith(".pdf") and "pdf" not in tipo_clean.lower():
+                        first_image_url = url_clean
 
         if item.IDDispositivo:
+            # Compartir imagen: si el dispositivo no tiene foto principal aún, asignar la primera foto de evidencia
+            if first_image_url:
+                disp = db.query_one("SELECT ImagenURL FROM Dispositivo WHERE IDDispositivo = ?", (item.IDDispositivo,))
+                if disp and not disp.get("ImagenURL"):
+                    db.execute("UPDATE Dispositivo SET ImagenURL = ? WHERE IDDispositivo = ?", (first_image_url, item.IDDispositivo))
+
             db.execute(
                 "INSERT INTO Estado (IDDispositivo, Estado) VALUES (?, 'Evaluación Técnica Realizada')",
                 (item.IDDispositivo,)
@@ -184,6 +197,44 @@ def update_evaluacion(id: int, item: EvaluacionUpdate):
         raise
     except Exception as e:
         raise HTTPException(status_code=500, detail={"success": False, "message": str(e)})
+
+@router.post("/{id}/evidencias", status_code=status.HTTP_201_CREATED)
+def add_evidencia_to_evaluacion(id: int, item: EvidenciaItem):
+    """Permite adjuntar imágenes adicionales o reportes PDF a una evaluación existente (mismo bucket S3)."""
+    try:
+        ev_parent = db.query_one("SELECT IDEvaluacion, IDDispositivo FROM EvaluacionTecnica WHERE IDEvaluacion = ?", (id,))
+        if not ev_parent:
+            raise HTTPException(status_code=404, detail={"success": False, "message": "Evaluación técnica no encontrada"})
+
+        url_clean = (item.RutaURL_S3 or "").strip()
+        if not url_clean:
+            raise HTTPException(status_code=400, detail={"success": False, "message": "La URL de la evidencia es obligatoria"})
+
+        tipo_clean = item.Tipo or ("Informe PDF" if url_clean.lower().endswith(".pdf") else "Fotografía Técnica")
+        ev_uuid = str(uuid.uuid4())
+        new_evi_id = db.execute(
+            """
+            INSERT INTO Evidencia (UUID, IDEvaluacion, RutaURL_S3, Tipo)
+            VALUES (?, ?, ?, ?)
+            """,
+            (ev_uuid, id, url_clean, tipo_clean)
+        )
+
+        # Si el dispositivo vinculado no tiene foto principal aún y esto es una imagen, compartirla
+        disp_id = ev_parent.get("IDDispositivo")
+        if disp_id and not url_clean.lower().endswith(".pdf") and "pdf" not in tipo_clean.lower():
+            disp = db.query_one("SELECT ImagenURL FROM Dispositivo WHERE IDDispositivo = ?", (disp_id,))
+            if disp and not disp.get("ImagenURL"):
+                db.execute("UPDATE Dispositivo SET ImagenURL = ? WHERE IDDispositivo = ?", (url_clean, disp_id))
+
+        db.log_audit(1, "Evidencia", "INSERT", f"Evidencia adjunta ({tipo_clean}) a Evaluación #{id}")
+        created = db.query_one("SELECT * FROM Evidencia WHERE IDEvidencia = ?", (new_evi_id,))
+        return {"success": True, "message": "Evidencia agregada exitosamente", "data": created}
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail={"success": False, "message": str(e)})
+
 
 @router.delete("/{id}")
 def delete_evaluacion(id: int):

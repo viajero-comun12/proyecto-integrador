@@ -1,5 +1,6 @@
 // Cliente HTTP base para conexión entre Frontend y Backend de EcoRAEE Cloud
 // Soporta tanto despliegue en AWS (EC2/S3) como ejecución local.
+import { getClientOriginMeta, normalizePayload } from './inputNormalizer';
 
 export function getBaseUrl() {
   if (typeof window !== 'undefined') {
@@ -32,8 +33,12 @@ export async function request(endpoint, options = {}) {
   const url = `${base}${endpoint}`;
   
   const isFormData = options.body instanceof FormData;
+  const originMeta = getClientOriginMeta();
   const headers = {
     ...(isFormData ? {} : { 'Content-Type': 'application/json' }),
+    'X-User-Id': originMeta.userId,
+    'X-User-Name': originMeta.userName,
+    'X-Client-City': originMeta.city,
     ...(options.headers || {})
   };
 
@@ -43,16 +48,26 @@ export async function request(endpoint, options = {}) {
   };
 
   if (config.body && typeof config.body === 'object' && !isFormData) {
-    config.body = JSON.stringify(config.body);
+    const method = (options.method || 'GET').toUpperCase();
+    const bodyToSend =
+      method === 'POST' || method === 'PUT' || method === 'PATCH'
+        ? normalizePayload(config.body)
+        : config.body;
+    config.body = JSON.stringify(bodyToSend);
   }
 
   try {
     const res = await fetch(url, config);
+    const geoWarning = res.headers.get('X-Geo-Warning');
     const data = await res.json().catch(() => ({}));
 
     if (!res.ok) {
       const errorMessage = data.message || (data.detail && typeof data.detail === 'object' ? data.detail.message : data.detail) || `Error del servidor (${res.status}): ${res.statusText}`;
       throw new Error(errorMessage);
+    }
+
+    if (geoWarning && data && typeof data === 'object' && !Array.isArray(data)) {
+      data.geo_warning = geoWarning;
     }
 
     return data;

@@ -44,7 +44,7 @@ TABLE_ORDER = [
     "Indicador"
 ]
 
-def migrate_to_postgres(pg_conn, sqlite_conn):
+def migrate_to_postgres(pg_conn, sqlite_conn, replace=False):
     print("🚀 Iniciando migración de datos hacia Amazon RDS PostgreSQL...")
     import psycopg2.extras
     sq_cur = sqlite_conn.cursor()
@@ -59,6 +59,20 @@ def migrate_to_postgres(pg_conn, sqlite_conn):
         pg_cur.execute(ddl_sql)
         pg_conn.commit()
         print("  ✅ Tablas creadas/verificadas en RDS PostgreSQL.")
+
+    if replace:
+        print("🧹 Modo --replace activo: limpiando registros anteriores en RDS PostgreSQL...")
+        for table in reversed(TABLE_ORDER):
+            try:
+                pg_cur.execute(f'TRUNCATE TABLE "{table}" RESTART IDENTITY CASCADE;')
+            except Exception:
+                pg_conn.rollback()
+                try:
+                    pg_cur.execute(f"DELETE FROM {table};")
+                except Exception:
+                    pg_conn.rollback()
+        pg_conn.commit()
+        print("  ✅ Tablas anteriores limpiadas.")
 
     print("📦 Paso 2/3: Migrando datos desde SQLite local hacia RDS PostgreSQL...")
     # 2. Migrar datos en orden de dependencias
@@ -76,8 +90,10 @@ def migrate_to_postgres(pg_conn, sqlite_conn):
         existing_cols = {r[0].lower() for r in pg_cur.fetchall()}
         for col in columns:
             if col.lower() not in existing_cols:
-                if col in ('DistanciaKM', 'CostoUnitario'):
-                    pg_cur.execute(f'ALTER TABLE "{table}" ADD COLUMN IF NOT EXISTS "{col}" NUMERIC(12, 2) DEFAULT 0.0;')
+                if col in ('DistanciaKM', 'CostoUnitario', 'PesoKg'):
+                    pg_cur.execute(f'ALTER TABLE "{table}" ADD COLUMN IF NOT EXISTS "{col}" NUMERIC(12, 3) DEFAULT 0.0;')
+                elif col in ('Latitud', 'Longitud'):
+                    pg_cur.execute(f'ALTER TABLE "{table}" ADD COLUMN IF NOT EXISTS "{col}" NUMERIC(10, 6);')
                 elif col == 'UUID':
                     pg_cur.execute(f'ALTER TABLE "{table}" ADD COLUMN IF NOT EXISTS "UUID" VARCHAR(64);')
                 else:
@@ -118,7 +134,7 @@ def migrate_to_postgres(pg_conn, sqlite_conn):
 
     print("\n🎉 ¡MIGRACIÓN A RDS POSTGRESQL COMPLETADA EXITOSAMENTE! (29 Tablas)")
 
-def migrate_to_mysql(my_conn, sqlite_conn):
+def migrate_to_mysql(my_conn, sqlite_conn, replace=False):
     print("🚀 Iniciando migración de datos hacia Amazon RDS MySQL...")
     sq_cur = sqlite_conn.cursor()
     my_cur = my_conn.cursor()
@@ -141,6 +157,18 @@ def migrate_to_mysql(my_conn, sqlite_conn):
 
     print("📦 Paso 2/2: Migrando datos desde SQLite local hacia RDS MySQL...")
     my_cur.execute("SET FOREIGN_KEY_CHECKS = 0;")
+    if replace:
+        print("🧹 Modo --replace activo: limpiando registros anteriores en RDS MySQL...")
+        for table in reversed(TABLE_ORDER):
+            try:
+                my_cur.execute(f"TRUNCATE TABLE `{table}`;")
+            except Exception:
+                try:
+                    my_cur.execute(f"DELETE FROM `{table}`;")
+                except Exception:
+                    pass
+        my_conn.commit()
+        print("  ✅ Tablas anteriores limpiadas.")
     for table in TABLE_ORDER:
         sq_cur.execute(f"SELECT * FROM {table}")
         rows = sq_cur.fetchall()
@@ -155,8 +183,10 @@ def migrate_to_mysql(my_conn, sqlite_conn):
         existing_cols = {row[0] for row in my_cur.fetchall()}
         for col in columns:
             if col not in existing_cols:
-                if col in ('DistanciaKM', 'CostoUnitario'):
-                    my_cur.execute(f"ALTER TABLE `{table}` ADD COLUMN `{col}` DECIMAL(12, 2) DEFAULT 0.0")
+                if col in ('DistanciaKM', 'CostoUnitario', 'PesoKg'):
+                    my_cur.execute(f"ALTER TABLE `{table}` ADD COLUMN `{col}` DECIMAL(12, 3) DEFAULT 0.0")
+                elif col in ('Latitud', 'Longitud'):
+                    my_cur.execute(f"ALTER TABLE `{table}` ADD COLUMN `{col}` DECIMAL(10, 6) NULL")
                 elif col == 'UUID':
                     my_cur.execute(f"ALTER TABLE `{table}` ADD COLUMN `UUID` VARCHAR(64)")
                 else:
@@ -179,6 +209,7 @@ def migrate_to_mysql(my_conn, sqlite_conn):
 def main():
     parser = argparse.ArgumentParser(description="Migrador de EcoRAEE Cloud desde SQLite local a Amazon RDS")
     parser.add_argument("--url", help="DATABASE_URL de Amazon RDS (ej. postgresql://user:pass@host:5432/db o mysql://...)")
+    parser.add_argument("--replace", action="store_true", help="Limpia los registros anteriores en RDS antes de migrar la nueva base local (Quito)")
     args = parser.parse_args()
 
     db_url = args.url or os.getenv("DATABASE_URL")
@@ -198,7 +229,7 @@ def main():
         import psycopg2
         pg_conn = psycopg2.connect(db_url)
         try:
-            migrate_to_postgres(pg_conn, sqlite_conn)
+            migrate_to_postgres(pg_conn, sqlite_conn, replace=args.replace)
         finally:
             pg_conn.close()
     elif db_url.startswith("mysql://"):
@@ -214,7 +245,7 @@ def main():
             autocommit=False
         )
         try:
-            migrate_to_mysql(my_conn, sqlite_conn)
+            migrate_to_mysql(my_conn, sqlite_conn, replace=args.replace)
         finally:
             my_conn.close()
     else:

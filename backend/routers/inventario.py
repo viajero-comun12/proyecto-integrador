@@ -11,6 +11,12 @@ class InventarioCreate(BaseModel):
     IDDispositivo: Optional[int] = None
     Estante_Pasillo: str
 
+class InventarioUpdate(BaseModel):
+    IDDispositivo: Optional[int] = None
+    Estante_Pasillo: Optional[str] = None
+    IDCentro: Optional[int] = None
+    liberar: Optional[bool] = False
+
 class AlertaCreate(BaseModel):
     IDInventario: Optional[int] = None
     Nombre: str
@@ -33,15 +39,23 @@ def get_inventario():
                 i.FechaIngreso,
                 i.IDCentro,
                 c.Nombre as NombreCentro,
+                c.Direccion as DireccionCentro,
+                cap.Capacidad as CapacidadCentro,
+                cap.UnidadMedida as UnidadCapacidad,
+                (SELECT COUNT(*) FROM Inventario i2 WHERE i2.IDCentro = i.IDCentro AND i2.IDDispositivo IS NOT NULL) as OcupadosCentro,
+                (SELECT COUNT(*) FROM Inventario i3 WHERE i3.IDCentro = i.IDCentro) as TotalEstantesCentro,
                 i.IDDispositivo,
                 d.NumeroSerie,
                 d.Clasificacion,
+                d.PesoKg,
+                d.ImagenURL,
                 cat.NombreCategoria,
                 m.NombreMarca,
                 cd.NombreCondicion,
                 (SELECT COUNT(*) FROM Alerta a WHERE a.IDInventario = i.IDInventario AND a.Activa = 1) as AlertasActivas
             FROM Inventario i
             JOIN Centro c ON i.IDCentro = c.IDCentro
+            LEFT JOIN Capacidad cap ON c.IDCapacidad = cap.IDCapacidad
             LEFT JOIN Dispositivo d ON i.IDDispositivo = d.IDDispositivo
             LEFT JOIN Categoria cat ON d.IDCategoria = cat.IDCategoria
             LEFT JOIN Marca m ON d.IDMarca = m.IDMarca
@@ -74,6 +88,52 @@ def create_inventario(item: InventarioCreate):
         raise
     except Exception as e:
         raise HTTPException(status_code=500, detail={"success": False, "message": str(e)})
+
+@router.put("/{id}")
+def update_inventario(id: int, item: InventarioUpdate):
+    """Permite ocupar un estante asignando un dispositivo RAEE o liberarlo (dejarlo disponible sin borrar el estante)."""
+    try:
+        current = db.query_one("SELECT * FROM Inventario WHERE IDInventario = ?", (id,))
+        if not current:
+            raise HTTPException(status_code=404, detail={"success": False, "message": "Posición de inventario no encontrada"})
+
+        if item.liberar:
+            next_disp = None
+            accion_desc = f"Liberado estante {current['Estante_Pasillo']} (ahora disponible)"
+        elif item.IDDispositivo is not None:
+            next_disp = int(item.IDDispositivo)
+            # Evitar que el mismo dispositivo esté ocupado en dos estantes distintos
+            db.execute("UPDATE Inventario SET IDDispositivo = NULL WHERE IDDispositivo = ? AND IDInventario != ?", (next_disp, id))
+            accion_desc = f"Asignado dispositivo #{next_disp} al estante {item.Estante_Pasillo or current['Estante_Pasillo']}"
+        else:
+            next_disp = current["IDDispositivo"]
+            accion_desc = f"Actualizado estante #{id}"
+
+        db.execute(
+            """
+            UPDATE Inventario SET
+                IDDispositivo = ?,
+                Estante_Pasillo = COALESCE(?, Estante_Pasillo),
+                IDCentro = COALESCE(?, IDCentro),
+                FechaIngreso = datetime('now', 'localtime')
+            WHERE IDInventario = ?
+            """,
+            (
+                next_disp,
+                item.Estante_Pasillo.strip() if item.Estante_Pasillo else None,
+                item.IDCentro,
+                id
+            )
+        )
+
+        db.log_audit(1, "Inventario", "UPDATE", accion_desc)
+        updated = db.query_one("SELECT * FROM Inventario WHERE IDInventario = ?", (id,))
+        return {"success": True, "message": accion_desc, "data": updated}
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail={"success": False, "message": str(e)})
+
 
 @router.delete("/{id}")
 def delete_inventario(id: int):
@@ -180,15 +240,76 @@ def toggle_alerta(id: int):
 
 @router.get("/indicadores")
 def get_indicadores():
+    """Calcula en tiempo real los Indicadores Ambientales y de Bodega desde Inventario, Centro y Dispositivo."""
     try:
-        indicadores = db.query_all("""
-            SELECT ind.IDIndicador, ind.Nombre, ind.Tipo, ind.Valor, i.Estante_Pasillo, c.Nombre as CentroNombre
-            FROM Indicador ind
-            LEFT JOIN Inventario i ON ind.IDInventario = i.IDInventario
-            LEFT JOIN Centro c ON i.IDCentro = c.IDCentro
-            ORDER BY ind.IDIndicador ASC
+        live_indicators = []
+        next_id = 1
+
+        # 1. Ocupación real por cada Centro de Acopio (coincide 100% con el modal de cada estante)
+        centros_occ = db.query_all("""
+            SELECT
+                c.IDCentro,
+                c.Nombre as CentroNombre,
+                COUNT(i.IDInventario) as total_estantes,
+                SUM(CASE WHEN i.IDDispositivo IS NOT NULL THEN 1 ELSE 0 END) as ocupados
+            FROM Centro c
+            LEFT JOIN Inventario i ON c.IDCentro = i.IDCentro
+            GROUP BY c.IDCentro, c.Nombre
+            ORDER BY c.IDCentro ASC
         """)
-        return {"success": True, "count": len(indicadores), "data": indicadores}
+        for row in centros_occ:
+            total_est = int(row["total_estantes"] or 0)
+            ocup = int(row["ocupados"] or 0)
+            pct = round((ocup / total_est) * 100, 1) if total_est > 0 else 0.0
+            live_indicators.append({
+                "IDIndicador": next_id,
+                "IDInventario": None,
+                "Nombre": f"Ocupación {row['CentroNombre']} (%)",
+                "Tipo": "Capacidad",
+                "Valor": pct,
+                "Detalle": f"{ocup} de {total_est} estantes ocupados",
+                "CentroNombre": row["CentroNombre"],
+            })
+            next_id += 1
+
+        # 2. Peso total y CO2e evitado real de todos los equipos actualmente alojados en bodega
+        bodega_rows = db.query_all("""
+            SELECT d.PesoKg, cd.NombreCondicion
+            FROM Inventario i
+            JOIN Dispositivo d ON i.IDDispositivo = d.IDDispositivo
+            LEFT JOIN Condicion cd ON d.IDCondicion = cd.IDCondicion
+        """)
+        peso_total = 0.0
+        co2_total = 0.0
+        for r in bodega_rows:
+            kg = float(r.get("PesoKg") or 0.0)
+            peso_total += kg
+            cond = (r.get("NombreCondicion") or "").lower()
+            factor = 4.2 if any(k in cond for k in ("funcional", "reacondicion", "reúso", "reuso", "reparable")) else 1.8
+            co2_total += kg * factor
+
+        live_indicators.append({
+            "IDIndicador": next_id,
+            "IDInventario": None,
+            "Nombre": "Peso Total en Bodega (kg)",
+            "Tipo": "Ambiental",
+            "Valor": round(peso_total, 2),
+            "Detalle": f"{len(bodega_rows)} equipos alojados en estantes",
+            "CentroNombre": "Todas las plantas",
+        })
+        next_id += 1
+
+        live_indicators.append({
+            "IDIndicador": next_id,
+            "IDInventario": None,
+            "Nombre": "CO₂e Evitado en Bodega (kg)",
+            "Tipo": "ODS 13",
+            "Valor": round(co2_total, 1),
+            "Detalle": "Suma de aportes individuales en bodega",
+            "CentroNombre": "Todas las plantas",
+        })
+
+        return {"success": True, "count": len(live_indicators), "data": live_indicators}
     except Exception as e:
         raise HTTPException(status_code=500, detail={"success": False, "message": str(e)})
 

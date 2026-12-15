@@ -79,9 +79,9 @@ def get_connection():
         )
         return conn
     else:
-        conn = sqlite3.connect(DB_PATH)
+        conn = sqlite3.connect(DB_PATH, timeout=15.0)
         conn.execute("PRAGMA foreign_keys = ON;")
-        conn.execute("PRAGMA journal_mode = WAL;")
+        conn.execute("PRAGMA busy_timeout = 10000;")
         conn.row_factory = sqlite3.Row
         return conn
 
@@ -144,6 +144,38 @@ def init_db():
                 if missing:
                     conn.commit()
 
+            # Asegurar columnas opcionales en Dispositivo (PesoKg, ImagenURL)
+            cursor.execute("PRAGMA table_info(Dispositivo)")
+            disp_cols = [r[1] for r in cursor.fetchall()]
+            if "PesoKg" not in disp_cols:
+                try:
+                    cursor.execute("ALTER TABLE Dispositivo ADD COLUMN PesoKg REAL DEFAULT 0.0")
+                    conn.commit()
+                except Exception:
+                    pass
+            if "ImagenURL" not in disp_cols:
+                try:
+                    cursor.execute("ALTER TABLE Dispositivo ADD COLUMN ImagenURL TEXT")
+                    conn.commit()
+                except Exception:
+                    pass
+
+            # Asegurar columnas multimedia y geo en Centro
+            cursor.execute("PRAGMA table_info(Centro)")
+            centro_cols = [r[1] for r in cursor.fetchall()]
+            for col_name, col_def in (
+                ("ImagenURL", "TEXT"),
+                ("MapaURL", "TEXT"),
+                ("Latitud", "REAL"),
+                ("Longitud", "REAL"),
+            ):
+                if col_name not in centro_cols:
+                    try:
+                        cursor.execute(f"ALTER TABLE Centro ADD COLUMN {col_name} {col_def}")
+                        conn.commit()
+                    except Exception:
+                        pass
+
             # Asegurar columnas para algoritmo Dijkstra en Arista
             cursor.execute("PRAGMA table_info(Arista)")
             arista_cols = [r[1] for r in cursor.fetchall()]
@@ -156,6 +188,56 @@ def init_db():
             if "CostoUnitario" not in arista_cols:
                 try:
                     cursor.execute("ALTER TABLE Arista ADD COLUMN CostoUnitario REAL DEFAULT 2.5")
+                    conn.commit()
+                except Exception:
+                    pass
+
+            # Asegurar columna IDDispositivo en Solicitud (vínculo directo solicitud <-> equipo RAEE)
+            cursor.execute("PRAGMA table_info(Solicitud)")
+            sol_cols = [r[1] for r in cursor.fetchall()]
+            if "IDDispositivo" not in sol_cols:
+                try:
+                    cursor.execute("ALTER TABLE Solicitud ADD COLUMN IDDispositivo INTEGER")
+                    conn.commit()
+                except Exception:
+                    pass
+
+        finally:
+            conn.close()
+    elif db_type == "mysql":
+        print("📡 Conectado a Amazon RDS (MYSQL). Verificando columnas extendidas...")
+        conn = get_connection()
+        try:
+            with conn.cursor() as cursor:
+                migrations = [
+                    ("Ubicacion", "Ciudad", "VARCHAR(100) DEFAULT 'Quito'"),
+                    ("Ubicacion", "Latitud", "DECIMAL(10, 6)"),
+                    ("Ubicacion", "Longitud", "DECIMAL(10, 6)"),
+                    ("Centro", "ImagenURL", "VARCHAR(500)"),
+                    ("Centro", "MapaURL", "VARCHAR(500)"),
+                    ("Centro", "Latitud", "DECIMAL(10, 6)"),
+                    ("Centro", "Longitud", "DECIMAL(10, 6)"),
+                    ("Dispositivo", "PesoKg", "DECIMAL(10, 2) DEFAULT 0.0"),
+                    ("Dispositivo", "ImagenURL", "VARCHAR(500)"),
+                    ("Solicitud", "IDDispositivo", "INT NULL"),
+                ]
+                for tbl, col, col_def in migrations:
+                    try:
+                        cursor.execute(f"SHOW COLUMNS FROM `{tbl}` LIKE %s", (col,))
+                        if not cursor.fetchone():
+                            cursor.execute(f"ALTER TABLE `{tbl}` ADD COLUMN `{col}` {col_def}")
+                            conn.commit()
+                            print(f"  ✅ Columna agregada en RDS MySQL: {tbl}.{col}")
+                    except Exception as mig_err:
+                        print(f"  ℹ️ Migración {tbl}.{col} omitida: {mig_err}")
+        except Exception as e:
+            print(f"⚠️ No se pudo verificar migraciones RDS MySQL al inicio: {e}")
+            # Asegurar columna IDDispositivo en Solicitud (vínculo directo solicitud <-> equipo RAEE)
+            cursor.execute("PRAGMA table_info(Solicitud)")
+            sol_cols = [r[1] for r in cursor.fetchall()]
+            if "IDDispositivo" not in sol_cols:
+                try:
+                    cursor.execute("ALTER TABLE Solicitud ADD COLUMN IDDispositivo INTEGER")
                     conn.commit()
                 except Exception:
                     pass
@@ -251,11 +333,15 @@ def execute(sql: str, params: tuple = ()) -> int:
 
 def log_audit(user_id: Optional[int], table: str, action: str, detail: Optional[str] = ""):
     try:
+        from services.audit_context import format_audit_detail, get_request_context
+        ctx = get_request_context()
+        effective_user_id = user_id or ctx.get("user_id") or 1
+        enriched_detail = format_audit_detail(detail or "")
         sql = """
             INSERT INTO Auditoria (IDUsuario, TablaAfectada, AccionRealizada, FechaHora, Detalle)
             VALUES (?, ?, ?, datetime('now', 'localtime'), ?)
         """
-        execute(sql, (user_id or 1, table, action, detail or ""))
+        execute(sql, (effective_user_id, table, action, enriched_detail))
         # Invalidar caché en ElastiCache/Redis tras cualquier cambio en BD
         try:
             from services.cache_service import cache_invalidate

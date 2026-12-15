@@ -18,6 +18,9 @@ export const evaluacionService = {
   delete: async (id) => {
     return await api.delete(`/evaluaciones/${id}`);
   },
+  addEvidencia: async (id, data) => {
+    return await api.post(`/evaluaciones/${id}/evidencias`, data);
+  },
   uploadEvidencia: async (file, tipo = 'Fotografía de Diagnóstico') => {
     const formData = new FormData();
     formData.append('file', file);

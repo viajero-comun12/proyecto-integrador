@@ -1,0 +1,40 @@
+{
+  "Rules": [
+    {
+      "ID": "EcoRAEE-Evidencias-Lifecycle-Optimization",
+      "Status": "Enabled",
+      "Filter": {
+        "Prefix": "evidencias/"
+      },
+      "Transitions": [
+        {
+          "Days": 30,
+          "StorageClass": "STANDARD_IA"
+        },
+        {
+          "Days": 90,
+          "StorageClass": "GLACIER_IR"
+        }
+      ],
+      "NoncurrentVersionExpiration": {
+        "NoncurrentDays": 180
+      }
+    },
+    {
+      "ID": "EcoRAEE-Lambda-AuditLogs-Retention",
+      "Status": "Enabled",
+      "Filter": {
+        "Prefix": "audit-lambda-logs/"
+      },
+      "Transitions": [
+        {
+          "Days": 30,
+          "StorageClass": "STANDARD_IA"
+        }
+      ],
+      "Expiration": {
+        "Days": 365
+      }
+    }
+  ]
+}

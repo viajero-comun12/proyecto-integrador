@@ -78,6 +78,15 @@ def create_centro(item: CentroCreate):
             )
         )
 
+        # Crear automáticamente su Nodo asociado para simulaciones y Dijkstra
+        try:
+            existing_node = db.query_one("SELECT IDNodo FROM Nodo WHERE IDCentro = ?", (new_id,))
+            if not existing_node:
+                tipo_nodo = "Destino" if item.IDDestino else ("Origen" if item.IDTipoCentro == 1 else "Intermedio")
+                db.execute("INSERT INTO Nodo (TipoNodo, IDCentro) VALUES (?, ?)", (tipo_nodo, new_id))
+        except Exception:
+            pass
+
         db.log_audit(1, "Centro", "INSERT", f"Creación de Centro {item.Nombre} (ID {new_id})")
         created = db.query_one("SELECT * FROM Centro WHERE IDCentro = ?", (new_id,))
         return {"success": True, "message": "Centro creado exitosamente", "data": created}
