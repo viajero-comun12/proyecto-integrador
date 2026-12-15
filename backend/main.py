@@ -287,7 +287,11 @@ def run_interservice_mesh_orchestration(request: Request):
     from services.audit_context import get_request_context
 
     def _base_from_health(env_name: str, default_health: str) -> str:
+        from urllib.parse import urlparse
         raw = (os.getenv(env_name, default_health) or default_health).strip().strip('"').strip("'")
+        parsed = urlparse(raw)
+        if parsed.scheme and parsed.netloc:
+            return f"{parsed.scheme}://{parsed.netloc}"
         if raw.endswith("/health"):
             return raw[:-7].rstrip("/")
         return raw.rstrip("/")
