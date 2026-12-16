@@ -1,0 +1,302 @@
+name: EcoRAEE Cloud CI/CD (AWS OIDC)
+
+on:
+  push:
+    branches:
+      - pythonversion
+      - main
+  workflow_dispatch:
+    inputs:
+      target:
+        description: "Módulo a desplegar manualmente (sin afectar el resto)"
+        required: true
+        default: "frontend"
+        type: choice
+        options:
+          - frontend
+          - python
+          - go
+          - node
+          - java
+          - lambda
+          - all
+
+permissions:
+  id-token: write
+  contents: read
+
+concurrency:
+  group: ecoraee-aws-deploy
+  cancel-in-progress: false
+
+env:
+  AWS_REGION: us-east-1
+  AWS_ROLE_ARN: arn:aws:iam::839670623818:role/EcoRAEE-GitHubActions-Deploy-Role
+  ECS_CLUSTER: ecoraee-cluster
+  FRONTEND_BUCKET: ecoraee-frontend-ka1
+  CLOUDFRONT_ID: E2VKEZJ5PCFU3X
+  VITE_API_URL: https://d3v52k713r50rc.cloudfront.net/api
+
+jobs:
+  # =========================================================================
+  # 1. DETECCIÓN INTELIGENTE DE CAMBIOS (Solo despliega lo modificado)
+  # =========================================================================
+  detect-changes:
+    name: Detectar módulos modificados
+    runs-on: ubuntu-latest
+    outputs:
+      frontend: ${{ steps.filter.outputs.frontend }}
+      python: ${{ steps.filter.outputs.python }}
+      go: ${{ steps.filter.outputs.go }}
+      node: ${{ steps.filter.outputs.node }}
+      java: ${{ steps.filter.outputs.java }}
+      lambda: ${{ steps.filter.outputs.lambda }}
+    steps:
+      - name: Checkout código
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+
+      - name: Evaluar qué servicios cambiaron
+        id: filter
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            TARGET="${{ github.event.inputs.target }}"
+            echo "frontend=$([ "$TARGET" = "frontend" ] || [ "$TARGET" = "all" ] && echo true || echo false)" >> $GITHUB_OUTPUT
+            echo "python=$([ "$TARGET" = "python" ] || [ "$TARGET" = "all" ] && echo true || echo false)" >> $GITHUB_OUTPUT
+            echo "go=$([ "$TARGET" = "go" ] || [ "$TARGET" = "all" ] && echo true || echo false)" >> $GITHUB_OUTPUT
+            echo "node=$([ "$TARGET" = "node" ] || [ "$TARGET" = "all" ] && echo true || echo false)" >> $GITHUB_OUTPUT
+            echo "java=$([ "$TARGET" = "java" ] || [ "$TARGET" = "all" ] && echo true || echo false)" >> $GITHUB_OUTPUT
+            echo "lambda=$([ "$TARGET" = "lambda" ] || [ "$TARGET" = "all" ] && echo true || echo false)" >> $GITHUB_OUTPUT
+            exit 0
+          fi
+
+          CHANGED=$(git diff --name-only HEAD~1 HEAD 2>/dev/null || echo "")
+          echo "Archivos modificados:"
+          echo "$CHANGED"
+
+          has_match() {
+            echo "$CHANGED" | grep -qE "$1" && echo "true" || echo "false"
+          }
+
+          echo "frontend=$(has_match '^frontend/')" >> $GITHUB_OUTPUT
+          echo "python=$(has_match '^backend/')" >> $GITHUB_OUTPUT
+          echo "go=$(has_match '^services/ms-dijkstra-go/')" >> $GITHUB_OUTPUT
+          echo "node=$(has_match '^services/ms-centros-node/')" >> $GITHUB_OUTPUT
+          echo "java=$(has_match '^services/ms-auditoria-java/')" >> $GITHUB_OUTPUT
+          echo "lambda=$(has_match '^aws/lambda/ecoraee_event_processor\.py$')" >> $GITHUB_OUTPUT
+
+  # =========================================================================
+  # 2. CI/CD FRONTEND -> Build Vite -> Amazon S3 -> Invalidación CloudFront
+  # =========================================================================
+  deploy-frontend:
+    name: Desplegar Frontend (S3 + CloudFront)
+    needs: detect-changes
+    if: needs.detect-changes.outputs.frontend == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configurar Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: CI — Instalar dependencias y compilar Vite
+        working-directory: frontend
+        run: |
+          npm ci
+          VITE_API_URL="${{ env.VITE_API_URL }}" npm run build
+
+      - name: Autenticar en AWS con OIDC (sin llaves estáticas)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ env.AWS_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: CD — Sincronizar dist/ hacia Amazon S3
+        run: aws s3 sync frontend/dist "s3://${{ env.FRONTEND_BUCKET }}" --delete
+
+      - name: CD — Invalidar caché de Amazon CloudFront
+        run: |
+          aws cloudfront create-invalidation \
+            --distribution-id "${{ env.CLOUDFRONT_ID }}" \
+            --paths "/*"
+
+  # =========================================================================
+  # 3. CI/CD MICROSERVICIO PYTHON -> ECR -> ECS Fargate (Zero-Downtime)
+  # =========================================================================
+  deploy-ms-python:
+    name: Desplegar ms-core-python (ECR + ECS)
+    needs: detect-changes
+    if: needs.detect-changes.outputs.python == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: CI — Verificar sintaxis Python
+        run: python3 -m compileall -q backend
+
+      - name: Autenticar en AWS con OIDC
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ env.AWS_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Login en Amazon ECR
+        id: ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Build & Push imagen Docker a ECR
+        env:
+          REGISTRY: ${{ steps.ecr.outputs.registry }}
+        run: |
+          docker build -t $REGISTRY/ecoraee-ms-core-python:latest -t $REGISTRY/ecoraee-ms-core-python:${{ github.sha }} ./backend
+          docker push $REGISTRY/ecoraee-ms-core-python:latest
+          docker push $REGISTRY/ecoraee-ms-core-python:${{ github.sha }}
+
+      - name: CD — Rolling Deployment en ECS Fargate
+        run: |
+          aws ecs update-service \
+            --cluster "${{ env.ECS_CLUSTER }}" \
+            --service svc-ecoraee-python \
+            --force-new-deployment
+
+  # =========================================================================
+  # 4. CI/CD MICROSERVICIO GO (DIJKSTRA) -> ECR -> ECS Fargate
+  # =========================================================================
+  deploy-ms-go:
+    name: Desplegar ms-dijkstra-go (ECR + ECS)
+    needs: detect-changes
+    if: needs.detect-changes.outputs.go == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Autenticar en AWS con OIDC
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ env.AWS_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Login en Amazon ECR
+        id: ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Build & Push imagen Docker Go a ECR
+        env:
+          REGISTRY: ${{ steps.ecr.outputs.registry }}
+        run: |
+          docker build -t $REGISTRY/ecoraee-ms-dijkstra-go:latest -t $REGISTRY/ecoraee-ms-dijkstra-go:${{ github.sha }} ./services/ms-dijkstra-go
+          docker push $REGISTRY/ecoraee-ms-dijkstra-go:latest
+          docker push $REGISTRY/ecoraee-ms-dijkstra-go:${{ github.sha }}
+
+      - name: CD — Rolling Deployment en ECS Fargate
+        run: |
+          aws ecs update-service \
+            --cluster "${{ env.ECS_CLUSTER }}" \
+            --service svc-ecoraee-go \
+            --force-new-deployment
+
+  # =========================================================================
+  # 5. CI/CD MICROSERVICIO NODE.JS (CENTROS) -> ECR -> ECS Fargate
+  # =========================================================================
+  deploy-ms-node:
+    name: Desplegar ms-centros-node (ECR + ECS)
+    needs: detect-changes
+    if: needs.detect-changes.outputs.node == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Autenticar en AWS con OIDC
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ env.AWS_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Login en Amazon ECR
+        id: ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Build & Push imagen Docker Node.js a ECR
+        env:
+          REGISTRY: ${{ steps.ecr.outputs.registry }}
+        run: |
+          docker build -t $REGISTRY/ecoraee-ms-centros-node:latest -t $REGISTRY/ecoraee-ms-centros-node:${{ github.sha }} ./services/ms-centros-node
+          docker push $REGISTRY/ecoraee-ms-centros-node:latest
+          docker push $REGISTRY/ecoraee-ms-centros-node:${{ github.sha }}
+
+      - name: CD — Rolling Deployment en ECS Fargate
+        run: |
+          aws ecs update-service \
+            --cluster "${{ env.ECS_CLUSTER }}" \
+            --service svc-ecoraee-node \
+            --force-new-deployment
+
+  # =========================================================================
+  # 6. CI/CD MICROSERVICIO JAVA 17 (AUDITORÍA) -> ECR -> ECS Fargate
+  # =========================================================================
+  deploy-ms-java:
+    name: Desplegar ms-auditoria-java (ECR + ECS)
+    needs: detect-changes
+    if: needs.detect-changes.outputs.java == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Autenticar en AWS con OIDC
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ env.AWS_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Login en Amazon ECR
+        id: ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Build & Push imagen Docker Java 17 a ECR
+        env:
+          REGISTRY: ${{ steps.ecr.outputs.registry }}
+        run: |
+          docker build -t $REGISTRY/ecoraee-ms-auditoria-java:latest -t $REGISTRY/ecoraee-ms-auditoria-java:${{ github.sha }} ./services/ms-auditoria-java
+          docker push $REGISTRY/ecoraee-ms-auditoria-java:latest
+          docker push $REGISTRY/ecoraee-ms-auditoria-java:${{ github.sha }}
+
+      - name: CD — Rolling Deployment en ECS Fargate
+        run: |
+          aws ecs update-service \
+            --cluster "${{ env.ECS_CLUSTER }}" \
+            --service svc-ecoraee-java \
+            --force-new-deployment
+
+  # =========================================================================
+  # 7. CI/CD SERVERLESS -> AWS Lambda (ecoraee-event-processor)
+  # =========================================================================
+  deploy-lambda:
+    name: Desplegar AWS Lambda (Serverless)
+    needs: detect-changes
+    if: needs.detect-changes.outputs.lambda == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: CI — Validar sintaxis y empaquetar Lambda
+        run: |
+          python3 -m py_compile aws/lambda/ecoraee_event_processor.py
+          cp aws/lambda/ecoraee_event_processor.py /tmp/lambda_function.py
+          (cd /tmp && zip -q lambda_ecoraee.zip lambda_function.py)
+
+      - name: Autenticar en AWS con OIDC
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ env.AWS_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: CD — Actualizar código de AWS Lambda
+        run: |
+          aws lambda update-function-code \
+            --function-name ecoraee-event-processor \
+            --zip-file fileb:///tmp/lambda_ecoraee.zip

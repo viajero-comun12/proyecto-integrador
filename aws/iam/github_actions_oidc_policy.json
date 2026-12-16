@@ -1,0 +1,82 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "ECRAuthToken",
+      "Effect": "Allow",
+      "Action": [
+        "ecr:GetAuthorizationToken"
+      ],
+      "Resource": "*"
+    },
+    {
+      "Sid": "ECRPushEcoRAEEImagesOnly",
+      "Effect": "Allow",
+      "Action": [
+        "ecr:BatchCheckLayerAvailability",
+        "ecr:CompleteLayerUpload",
+        "ecr:GetDownloadUrlForLayer",
+        "ecr:InitiateLayerUpload",
+        "ecr:PutImage",
+        "ecr:UploadLayerPart",
+        "ecr:BatchGetImage"
+      ],
+      "Resource": [
+        "arn:aws:ecr:us-east-1:839670623818:repository/ecoraee-ms-core-python",
+        "arn:aws:ecr:us-east-1:839670623818:repository/ecoraee-ms-dijkstra-go",
+        "arn:aws:ecr:us-east-1:839670623818:repository/ecoraee-ms-centros-node",
+        "arn:aws:ecr:us-east-1:839670623818:repository/ecoraee-ms-auditoria-java"
+      ]
+    },
+    {
+      "Sid": "ECSForceNewDeploymentEcoRAEEOnly",
+      "Effect": "Allow",
+      "Action": [
+        "ecs:UpdateService",
+        "ecs:DescribeServices"
+      ],
+      "Resource": [
+        "arn:aws:ecs:us-east-1:839670623818:service/ecoraee-cluster/svc-ecoraee-python",
+        "arn:aws:ecs:us-east-1:839670623818:service/ecoraee-cluster/svc-ecoraee-go",
+        "arn:aws:ecs:us-east-1:839670623818:service/ecoraee-cluster/svc-ecoraee-node",
+        "arn:aws:ecs:us-east-1:839670623818:service/ecoraee-cluster/svc-ecoraee-java"
+      ]
+    },
+    {
+      "Sid": "S3DeployFrontendOnly",
+      "Effect": "Allow",
+      "Action": [
+        "s3:ListBucket"
+      ],
+      "Resource": "arn:aws:s3:::ecoraee-frontend-ka1"
+    },
+    {
+      "Sid": "S3WriteFrontendObjectsOnly",
+      "Effect": "Allow",
+      "Action": [
+        "s3:PutObject",
+        "s3:DeleteObject",
+        "s3:GetObject"
+      ],
+      "Resource": "arn:aws:s3:::ecoraee-frontend-ka1/*"
+    },
+    {
+      "Sid": "CloudFrontInvalidateDistributionOnly",
+      "Effect": "Allow",
+      "Action": [
+        "cloudfront:CreateInvalidation",
+        "cloudfront:GetInvalidation"
+      ],
+      "Resource": "arn:aws:cloudfront::839670623818:distribution/E2VKEZJ5PCFU3X"
+    },
+    {
+      "Sid": "LambdaUpdateCodeOnly",
+      "Effect": "Allow",
+      "Action": [
+        "lambda:UpdateFunctionCode",
+        "lambda:GetFunctionConfiguration"
+      ],
+      "Resource": "arn:aws:lambda:us-east-1:839670623818:function:ecoraee-event-processor"
+    }
+  ]
+}
