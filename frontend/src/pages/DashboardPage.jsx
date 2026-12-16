@@ -189,7 +189,7 @@ export function DashboardPage({ onNavigate }) {
 
   const kpiExplanations = {
     raeeKg: {
-      title: 'RAEE Gestionados',
+      title: 'RAEE Gestionados12',
       subtitle: 'Impacto ambiental directo · OBJ-04 / ODS 12',
       value: (ods.kgGestionadosTotal ?? 0).toLocaleString(),
       unit: 'kg',
